@@ -10,20 +10,71 @@ enable_testing()
 
 include(FetchContent)
 
+# ---------------------------------------------------------------------------
+# Dependencies
+# ---------------------------------------------------------------------------
 set(GLFW_BUILD_DOCS OFF CACHE BOOL "" FORCE)
 set(GLFW_BUILD_TESTS OFF CACHE BOOL "" FORCE)
 set(GLFW_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
 set(GLFW_INSTALL OFF CACHE BOOL "" FORCE)
-FetchContent_Declare(glfw GIT_REPOSITORY https://github.com/glfw/glfw.git GIT_TAG 3.4 GIT_SHALLOW TRUE FIND_PACKAGE_ARGS 3.3)
-FetchContent_Declare(glm GIT_REPOSITORY https://github.com/g-truc/glm.git GIT_TAG 1.0.1 GIT_SHALLOW TRUE FIND_PACKAGE_ARGS)
+FetchContent_Declare(
+    glfw
+    GIT_REPOSITORY https://github.com/glfw/glfw.git
+    GIT_TAG 3.4
+    GIT_SHALLOW TRUE
+    FIND_PACKAGE_ARGS 3.3
+)
+
+FetchContent_Declare(
+    glm
+    GIT_REPOSITORY https://github.com/g-truc/glm.git
+    GIT_TAG 1.0.1
+    GIT_SHALLOW TRUE
+    FIND_PACKAGE_ARGS
+)
+
 set(tinyxml2_BUILD_TESTING OFF CACHE BOOL "" FORCE)
-FetchContent_Declare(tinyxml2 GIT_REPOSITORY https://github.com/leethomason/tinyxml2.git GIT_TAG 10.0.0 GIT_SHALLOW TRUE FIND_PACKAGE_ARGS)
-FetchContent_Declare(imgui GIT_REPOSITORY https://github.com/ocornut/imgui.git GIT_TAG v1.91.5 GIT_SHALLOW TRUE)
-FetchContent_Declare(ufbx GIT_REPOSITORY https://github.com/ufbx/ufbx.git GIT_TAG v0.16.0 GIT_SHALLOW TRUE)
-FetchContent_Declare(stb GIT_REPOSITORY https://github.com/nothings/stb.git GIT_TAG master GIT_SHALLOW TRUE)
-FetchContent_Declare(miniaudio GIT_REPOSITORY https://github.com/mackron/miniaudio.git GIT_TAG 0.11.21 GIT_SHALLOW TRUE)
+FetchContent_Declare(
+    tinyxml2
+    GIT_REPOSITORY https://github.com/leethomason/tinyxml2.git
+    GIT_TAG 10.0.0
+    GIT_SHALLOW TRUE
+    FIND_PACKAGE_ARGS
+)
+
+FetchContent_Declare(
+    imgui
+    GIT_REPOSITORY https://github.com/ocornut/imgui.git
+    GIT_TAG v1.91.5
+    GIT_SHALLOW TRUE
+)
+
+FetchContent_Declare(
+    ufbx
+    GIT_REPOSITORY https://github.com/ufbx/ufbx.git
+    GIT_TAG v0.16.0
+    GIT_SHALLOW TRUE
+)
+
+FetchContent_Declare(
+    stb
+    GIT_REPOSITORY https://github.com/nothings/stb.git
+    GIT_TAG master
+    GIT_SHALLOW TRUE
+)
+
+FetchContent_Declare(
+    miniaudio
+    GIT_REPOSITORY https://github.com/mackron/miniaudio.git
+    GIT_TAG 0.11.21
+    GIT_SHALLOW TRUE
+)
+
 FetchContent_MakeAvailable(glfw glm tinyxml2 imgui ufbx stb miniaudio)
 
+# ---------------------------------------------------------------------------
+# Helper targets for non-CMake dependencies
+# ---------------------------------------------------------------------------
 if(NOT TARGET ufbx)
     add_library(ufbx STATIC ${ufbx_SOURCE_DIR}/ufbx.c)
     target_include_directories(ufbx PUBLIC ${ufbx_SOURCE_DIR})
@@ -42,10 +93,15 @@ add_library(imgui_glfw_gl3 STATIC
     ${imgui_SOURCE_DIR}/backends/imgui_impl_glfw.cpp
     ${imgui_SOURCE_DIR}/backends/imgui_impl_opengl3.cpp
 )
-target_include_directories(imgui_glfw_gl3 PUBLIC ${imgui_SOURCE_DIR} ${imgui_SOURCE_DIR}/backends)
+target_include_directories(imgui_glfw_gl3 PUBLIC
+    ${imgui_SOURCE_DIR}
+    ${imgui_SOURCE_DIR}/backends
+)
 target_link_libraries(imgui_glfw_gl3 PUBLIC glfw)
 if(APPLE)
-    target_compile_definitions(imgui_glfw_gl3 PUBLIC GL_SILENCE_DEPRECATION)
+    target_compile_definitions(imgui_glfw_gl3 PUBLIC
+        GL_SILENCE_DEPRECATION
+    )
 endif()
 
 find_package(OpenGL REQUIRED)
@@ -55,8 +111,12 @@ set(TESSEL_PLATFORM_LIBS OpenGL::GL Threads::Threads)
 set(TESSEL_PLATFORM_DEFS "")
 if(APPLE)
     list(APPEND TESSEL_PLATFORM_LIBS
-        "-framework Cocoa" "-framework IOKit" "-framework CoreVideo"
-        "-framework CoreAudio" "-framework AudioToolbox" "-framework CoreFoundation"
+        "-framework Cocoa"
+        "-framework IOKit"
+        "-framework CoreVideo"
+        "-framework CoreAudio"
+        "-framework AudioToolbox"
+        "-framework CoreFoundation"
     )
     list(APPEND TESSEL_PLATFORM_DEFS GL_SILENCE_DEPRECATION)
 elseif(UNIX)
@@ -65,6 +125,9 @@ endif()
 
 set(TESSEL_DEFAULT_SHADERS_DIR "${CMAKE_CURRENT_SOURCE_DIR}/shaders")
 
+# ---------------------------------------------------------------------------
+# Common interface settings
+# ---------------------------------------------------------------------------
 add_library(tessel_warnings INTERFACE)
 if(MSVC)
     target_compile_options(tessel_warnings INTERFACE /W4 /permissive-)
@@ -72,6 +135,9 @@ else()
     target_compile_options(tessel_warnings INTERFACE -Wall -Wextra -Wpedantic)
 endif()
 
+# ---------------------------------------------------------------------------
+# tessel_core
+# ---------------------------------------------------------------------------
 add_library(tessel_core STATIC
     src/core/clock.cpp
     src/core/memory.cpp
@@ -94,13 +160,22 @@ target_include_directories(tessel_core PUBLIC
 )
 target_link_libraries(tessel_core PUBLIC glm::glm tinyxml2::tinyxml2 Threads::Threads)
 target_link_libraries(tessel_core PRIVATE tessel_warnings)
-target_compile_definitions(tessel_core PUBLIC TESSEL_DEFAULT_SHADERS_DIR="${TESSEL_DEFAULT_SHADERS_DIR}")
+target_compile_definitions(tessel_core PUBLIC
+    TESSEL_DEFAULT_SHADERS_DIR="${TESSEL_DEFAULT_SHADERS_DIR}"
+)
 if(APPLE)
-    target_link_libraries(tessel_core PUBLIC "-framework CoreAudio" "-framework AudioToolbox" "-framework CoreFoundation")
+    target_link_libraries(tessel_core PUBLIC
+        "-framework CoreAudio"
+        "-framework AudioToolbox"
+        "-framework CoreFoundation"
+    )
 elseif(UNIX)
     target_link_libraries(tessel_core PUBLIC ${CMAKE_DL_LIBS} m)
 endif()
 
+# ---------------------------------------------------------------------------
+# tessel_platform
+# ---------------------------------------------------------------------------
 add_library(tessel_platform STATIC
     src/platform/gl_loader.cpp
     src/platform/stb_image_impl.cpp
@@ -111,11 +186,17 @@ add_library(tessel_platform STATIC
     src/platform/framebuffer.cpp
     src/platform/mesh.cpp
 )
-target_include_directories(tessel_platform PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include ${stb_SOURCE_DIR})
+target_include_directories(tessel_platform PUBLIC
+    ${CMAKE_CURRENT_SOURCE_DIR}/include
+    ${stb_SOURCE_DIR}
+)
 target_link_libraries(tessel_platform PUBLIC tessel_core glfw ufbx ${TESSEL_PLATFORM_LIBS})
 target_link_libraries(tessel_platform PRIVATE tessel_warnings)
 target_compile_definitions(tessel_platform PUBLIC ${TESSEL_PLATFORM_DEFS})
 
+# ---------------------------------------------------------------------------
+# tessel_render
+# ---------------------------------------------------------------------------
 add_library(tessel_render STATIC
     src/render/camera.cpp
     src/render/material.cpp
@@ -126,19 +207,48 @@ target_include_directories(tessel_render PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/incl
 target_link_libraries(tessel_render PUBLIC tessel_platform)
 target_link_libraries(tessel_render PRIVATE tessel_warnings)
 
-add_library(tessel_editor STATIC src/editor/editor_ui.cpp)
+# ---------------------------------------------------------------------------
+# tessel_editor
+# ---------------------------------------------------------------------------
+add_library(tessel_editor STATIC
+    src/editor/editor_ui.cpp
+)
 target_include_directories(tessel_editor PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_link_libraries(tessel_editor PUBLIC tessel_render imgui_glfw_gl3)
 target_link_libraries(tessel_editor PRIVATE tessel_warnings)
 
-add_library(tessel_engine STATIC src/engine/components.cpp)
+# ---------------------------------------------------------------------------
+# tessel_engine (generic ECS components)
+# ---------------------------------------------------------------------------
+add_library(tessel_engine STATIC
+    src/engine/components.cpp
+)
 target_include_directories(tessel_engine PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_link_libraries(tessel_engine PUBLIC tessel_render)
 target_link_libraries(tessel_engine PRIVATE tessel_warnings)
 
-add_executable(Tessel src/main.cpp)
-target_link_libraries(Tessel PRIVATE tessel_engine tessel_editor tessel_warnings)
+# ---------------------------------------------------------------------------
+# tessel_samples (3 self-contained procedural sample games + host)
+# ---------------------------------------------------------------------------
+add_library(tessel_samples STATIC
+    samples/arena_dodger.cpp
+    samples/brick_breaker.cpp
+    samples/ray_pick_shooter.cpp
+    samples/sample_host.cpp
+)
+target_include_directories(tessel_samples PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
+target_link_libraries(tessel_samples PUBLIC tessel_engine tessel_editor)
+target_link_libraries(tessel_samples PRIVATE tessel_warnings)
 
+# ---------------------------------------------------------------------------
+# Main executable
+# ---------------------------------------------------------------------------
+add_executable(Tessel src/main.cpp)
+target_link_libraries(Tessel PRIVATE tessel_samples tessel_warnings)
+
+# ---------------------------------------------------------------------------
+# Unit & Sample Integration Tests (100% asset-free)
+# ---------------------------------------------------------------------------
 add_executable(tessel_tests tests/test_main.cpp)
-target_link_libraries(tessel_tests PRIVATE tessel_engine tessel_editor tessel_warnings)
+target_link_libraries(tessel_tests PRIVATE tessel_samples tessel_warnings)
 add_test(NAME tessel_tests COMMAND tessel_tests)
