@@ -9,14 +9,10 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 enable_testing()
 include(FetchContent)
 
-FetchContent_Declare(
-    glm
-    GIT_REPOSITORY https://github.com/g-truc/glm.git
-    GIT_TAG 1.0.1
-    GIT_SHALLOW TRUE
-    FIND_PACKAGE_ARGS
-)
-FetchContent_MakeAvailable(glm)
+FetchContent_Declare(glm GIT_REPOSITORY https://github.com/g-truc/glm.git GIT_TAG 1.0.1 GIT_SHALLOW TRUE FIND_PACKAGE_ARGS)
+set(tinyxml2_BUILD_TESTING OFF CACHE BOOL "" FORCE)
+FetchContent_Declare(tinyxml2 GIT_REPOSITORY https://github.com/leethomason/tinyxml2.git GIT_TAG 10.0.0 GIT_SHALLOW TRUE FIND_PACKAGE_ARGS)
+FetchContent_MakeAvailable(glm tinyxml2)
 find_package(Threads REQUIRED)
 
 add_library(tessel_warnings INTERFACE)
@@ -30,13 +26,16 @@ add_library(tessel_core STATIC
     src/core/clock.cpp
     src/core/memory.cpp
     src/core/string_id.cpp
+    src/core/state_machine.cpp
+    src/core/reflection.cpp
     src/core/job_system.cpp
     src/core/profiler.cpp
     src/core/system_manager.cpp
     src/core/ecs.cpp
+    src/core/xml_loader.cpp
 )
 target_include_directories(tessel_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
-target_link_libraries(tessel_core PUBLIC glm::glm Threads::Threads)
+target_link_libraries(tessel_core PUBLIC glm::glm tinyxml2::tinyxml2 Threads::Threads)
 target_link_libraries(tessel_core PRIVATE tessel_warnings)
 
 add_executable(Tessel src/main.cpp)

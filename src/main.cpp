@@ -1,36 +1,29 @@
-#include "tessel/core/ecs.hpp"
+#include "tessel/core/state_machine.hpp"
 #include "tessel/core/types.hpp"
 
 #include <iostream>
 
-struct PosComp : tessel::Component {
-    tessel::Vec3 value{0.0f};
-    explicit PosComp(tessel::Vec3 p) : value(p) {}
-    std::string type_name() const override { return "PosComp"; }
+struct TitleState : tessel::IGameState {
+    std::string name() const override { return "Title"; }
+    void on_enter() override { std::cout << "  enter Title\n"; }
+    void on_pause() override { std::cout << "  pause Title\n"; }
+    void on_exit() override { std::cout << "  exit Title\n"; }
 };
 
-struct VelComp : tessel::Component {
-    tessel::Vec3 value{0.0f};
-    explicit VelComp(tessel::Vec3 v) : value(v) {}
-    std::string type_name() const override { return "VelComp"; }
+struct PauseOverlay : tessel::IGameState {
+    std::string name() const override { return "PauseOverlay"; }
+    bool transparent_draw() const override { return true; }
+    void on_enter() override { std::cout << "  enter PauseOverlay\n"; }
+    void on_draw(tessel::f32) override { std::cout << "  draw PauseOverlay (over Title)\n"; }
+    void on_exit() override { std::cout << "  exit PauseOverlay\n"; }
 };
 
 int main() {
-    tessel::log_msg(tessel::LogLevel::Info, "Lesson 04: Components, ECS Queries, & Prefabs");
-    tessel::World world;
-    tessel::PrefabRegistry prefabs;
-    prefabs.register_prefab("Drone", [](tessel::Entity& e) {
-        e.add_component<PosComp>(tessel::Vec3{0.0f, 1.0f, 0.0f});
-        e.add_component<VelComp>(tessel::Vec3{2.0f, 0.0f, 0.0f});
-    });
-
-    prefabs.instantiate(world, "Drone", "Drone_A", "Agent");
-    prefabs.instantiate(world, "Drone", "Drone_B", "Agent");
-    world.init_all();
-    world.each<PosComp, VelComp>([](tessel::Entity& e, PosComp& p, VelComp& v) {
-        p.value += v.value * 0.5f;
-        std::cout << "  " << e.name() << " x=" << p.value.x << '\n';
-    });
-    world.clear();
+    tessel::log_msg(tessel::LogLevel::Info, "Lesson 05: Reflection, XML Serialization, & StateStack");
+    tessel::StateStack stack;
+    stack.push<TitleState>();
+    stack.push<PauseOverlay>();
+    stack.apply_pending();
+    stack.draw(1.0f / 60.0f);
     return 0;
 }
