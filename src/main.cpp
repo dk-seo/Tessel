@@ -19,7 +19,7 @@ int main(int argc, char** argv) {
     tessel::register_engine_components();
 
     tessel::Window window;
-    if (!window.init({1280, 720, "Tessel Lesson 08 — Deferred G-Buffer (F6)", !headless, !headless, false})) return 1;
+    if (!window.init({1280, 720, "Tessel Lesson 09 — Deferred Lighting & SkyDome (F6)", !headless, !headless, false})) return 1;
     tessel::EventBus bus;
     tessel::Input input;
     input.attach(window, &bus);
@@ -79,7 +79,7 @@ int main(int argc, char** argv) {
         ++frames;
     }
 
-    const bool ok = tessel::check_gl_errors("lesson08");
+    const bool ok = tessel::check_gl_errors("lesson09");
     world.clear();
     renderer.shutdown();
     assets.shutdown();
