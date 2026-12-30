@@ -1,14 +1,7 @@
-#include "tessel/core/clock.hpp"
-#include "tessel/core/event_bus.hpp"
-#include "tessel/core/handle.hpp"
-#include "tessel/core/job_system.hpp"
-#include "tessel/core/memory.hpp"
-#include "tessel/core/profiler.hpp"
-#include "tessel/core/string_id.hpp"
-#include "tessel/core/system_manager.hpp"
+#include "tessel/core/ecs.hpp"
 #include "tessel/core/types.hpp"
 
-#include <atomic>
+#include <cmath>
 #include <iostream>
 #include <string>
 #include <vector>
@@ -28,117 +21,94 @@ void run_test(const char* name, void (*fn)()) {
     std::cout << (g_test_failures == 0 ? "[PASS] " : "[FAIL] ") << name << '\n';
 }
 
-void test_event_bus() {
-    struct TestEvt { int value = 0; };
-    tessel::EventBus bus;
-    int sum = 0;
-    {
-        auto s1 = bus.subscribe<TestEvt>([&](const TestEvt& e) { sum += e.value; });
-        auto s2 = bus.subscribe<TestEvt>([&](const TestEvt& e) { sum += e.value * 2; });
-        bus.publish(TestEvt{5});
-        EXPECT_EQ(sum, 15);
-    }
-    bus.publish(TestEvt{10});
-    EXPECT_EQ(sum, 15);
-}
-
-void test_event_bus_lifetime() {
-    struct Evt { int x = 0; };
-    tessel::EventBus::Subscription sub;
-    int count = 0;
-    {
-        tessel::EventBus bus;
-        sub = bus.subscribe<Evt>([&](const Evt&) { ++count; });
-        bus.publish(Evt{1});
-        tessel::EventBus::Subscription self_sub;
-        self_sub = bus.subscribe<Evt>([&](const Evt&) { ++count; self_sub.reset(); });
-        bus.publish(Evt{2});
-        bus.publish(Evt{3});
-        EXPECT_EQ(count, 4);
-    }
-    sub.reset();
-    EXPECT_TRUE(true);
-}
-
-void test_job_system() {
-    tessel::JobSystem jobs(4);
-    std::atomic<int> total{0};
-    jobs.parallel_for(10000, [&](std::size_t i) { total.fetch_add(static_cast<int>(i % 7), std::memory_order_relaxed); });
-    int expected = 0;
-    for (std::size_t i = 0; i < 10000; ++i) expected += static_cast<int>(i % 7);
-    EXPECT_EQ(total.load(), expected);
-}
-
-void test_profiler_scopes() {
-    auto& prof = tessel::Profiler::instance();
-    prof.reset();
-    {
-        TESSEL_PROFILE_SCOPE("TestUnitPass");
-        volatile int sink = 0;
-        for (int i = 0; i < 1000; ++i) sink += i;
-    }
-    EXPECT_TRUE(prof.find("TestUnitPass").has_value());
-    prof.begin_frame();
-    EXPECT_TRUE(prof.find("TestUnitPass").has_value());
-    prof.reset();
-    EXPECT_EQ(prof.entries().size(), 0u);
-}
-
-void test_system_manager() {
-    static std::vector<std::string> log;
-    log.clear();
-    struct SysA : tessel::ISystem {
-        std::string name() const override { return "A"; }
-        void init() override { log.push_back("init_A"); }
-        void shutdown() override { log.push_back("shut_A"); }
+void test_ecs_component_lifecycle_and_removal() {
+    static int shutdowns = 0;
+    shutdowns = 0;
+    struct MarkerComp : tessel::Component {
+        int val = 0;
+        explicit MarkerComp(int v) : val(v) {}
+        std::string type_name() const override { return "MarkerComp"; }
+        void on_shutdown() override { ++shutdowns; }
     };
-    struct SysB : tessel::ISystem {
-        std::string name() const override { return "B"; }
-        void init() override { log.push_back("init_B"); }
-        void shutdown() override { log.push_back("shut_B"); }
-    };
-    struct SysC : tessel::ISystem {
-        std::string name() const override { return "C"; }
-        void init() override { log.push_back("init_C"); }
-        void shutdown() override { log.push_back("shut_C"); }
-    };
-    tessel::SystemManager sm;
-    sm.add_system<SysA>(); sm.add_system<SysB>(); sm.add_system<SysC>();
-    sm.add_dependency<SysA, SysB>(); sm.add_dependency<SysB, SysC>();
-    EXPECT_TRUE(sm.init_all());
-    sm.shutdown_all();
-    EXPECT_EQ(log.size(), 6u);
-    EXPECT_EQ(log[0], "init_C"); EXPECT_EQ(log[2], "init_A");
-    EXPECT_EQ(log[3], "shut_A"); EXPECT_EQ(log[5], "shut_C");
-
-    tessel::SystemManager cyclic;
-    cyclic.add_system<SysA>(); cyclic.add_system<SysB>();
-    cyclic.add_dependency<SysA, SysB>(); cyclic.add_dependency<SysB, SysA>();
-    EXPECT_TRUE(!cyclic.resolve_order());
+    tessel::World world;
+    auto* e = world.create_entity("Actor");
+    EXPECT_TRUE(!e->has_component<MarkerComp>());
+    e->add_component<MarkerComp>(10);
+    EXPECT_TRUE(e->has_component<MarkerComp>());
+    auto* c2 = e->add_component<MarkerComp>(20);
+    EXPECT_EQ(shutdowns, 1);
+    EXPECT_EQ(c2->val, 20);
+    EXPECT_EQ(e->components().size(), 1u);
+    EXPECT_TRUE(e->remove_component<MarkerComp>());
+    EXPECT_EQ(shutdowns, 2);
+    EXPECT_TRUE(!e->has_component<MarkerComp>());
 }
 
-void test_system_manager_duplicate() {
-    static int init_count = 0;
-    init_count = 0;
-    struct DupSys : tessel::ISystem {
-        std::string name() const override { return "Dup"; }
-        void init() override { ++init_count; }
+void test_ecs_spawn_during_update() {
+    static std::vector<std::string> shutdown_order;
+    shutdown_order.clear();
+    struct Spawner : tessel::Component {
+        tessel::World* world;
+        bool spawned = false;
+        explicit Spawner(tessel::World* w) : world(w) {}
+        std::string type_name() const override { return "Spawner"; }
+        void on_update(tessel::f32) override {
+            if (!spawned) {
+                spawned = true;
+                for (int i = 0; i < 20; ++i) world->create_entity("Child_" + std::to_string(i), "Child");
+            }
+        }
+        void on_shutdown() override { shutdown_order.push_back("Spawner"); }
     };
-    tessel::SystemManager sm;
-    sm.add_system<DupSys>(); sm.add_system<DupSys>();
-    EXPECT_TRUE(sm.resolve_order() && sm.init_all());
-    EXPECT_EQ(init_count, 1);
-    sm.shutdown_all();
+    struct CompB : tessel::Component {
+        std::string type_name() const override { return "CompB"; }
+        void on_shutdown() override { shutdown_order.push_back("CompB"); }
+    };
+    tessel::World world;
+    auto* e = world.create_entity("Root");
+    e->add_component<Spawner>(&world);
+    e->add_component<CompB>();
+    world.init_all();
+    world.update_all(1.0f / 60.0f);
+    EXPECT_EQ(world.entities().size(), 21u);
+    world.clear();
+    EXPECT_EQ(shutdown_order[0], "CompB");
+    EXPECT_EQ(shutdown_order[1], "Spawner");
+}
+
+void test_ecs_queries_and_prefabs() {
+    struct PosComp : tessel::Component {
+        tessel::f32 x = 0.0f;
+        explicit PosComp(tessel::f32 px) : x(px) {}
+        std::string type_name() const override { return "PosComp"; }
+    };
+    struct VelComp : tessel::Component {
+        tessel::f32 vx = 0.0f;
+        explicit VelComp(tessel::f32 v) : vx(v) {}
+        std::string type_name() const override { return "VelComp"; }
+    };
+    tessel::World world;
+    tessel::PrefabRegistry prefabs;
+    prefabs.register_prefab("Mover", [](tessel::Entity& e) {
+        e.add_component<PosComp>(1.0f);
+        e.add_component<VelComp>(2.0f);
+    });
+    EXPECT_TRUE(prefabs.has_prefab("Mover"));
+    EXPECT_EQ(prefabs.instantiate(world, "Missing"), nullptr);
+    auto* m1 = prefabs.instantiate(world, "Mover", "M1", "Dynamic");
+    auto* m2 = prefabs.instantiate(world, "Mover", "M2", "Dynamic");
+    m2->set_active(false);
+    int visited = 0;
+    world.each<PosComp, VelComp>([&](tessel::Entity&, PosComp& p, VelComp& v) { p.x += v.vx; ++visited; });
+    EXPECT_EQ(visited, 1);
+    EXPECT_TRUE(std::abs(m1->get_component<PosComp>()->x - 3.0f) < 1e-4f);
 }
 } // namespace
 
 int main() {
-    run_test("event_bus", test_event_bus);
-    run_test("event_bus_lifetime", test_event_bus_lifetime);
-    run_test("job_system", test_job_system);
-    run_test("profiler_scopes", test_profiler_scopes);
-    run_test("system_manager", test_system_manager);
-    run_test("system_manager_duplicate", test_system_manager_duplicate);
-    if (g_failures == 0) { std::cout << "Lesson 03 tests passed!\n"; return 0; }
+    run_test("ecs_component_lifecycle_and_removal", test_ecs_component_lifecycle_and_removal);
+    run_test("ecs_spawn_during_update", test_ecs_spawn_during_update);
+    run_test("ecs_queries_and_prefabs", test_ecs_queries_and_prefabs);
+    if (g_failures == 0) { std::cout << "Lesson 04 tests passed!\n"; return 0; }
     return 1;
 }
