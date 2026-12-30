@@ -17,6 +17,7 @@ FetchContent_Declare(
     FIND_PACKAGE_ARGS
 )
 FetchContent_MakeAvailable(glm)
+find_package(Threads REQUIRED)
 
 add_library(tessel_warnings INTERFACE)
 if(MSVC)
@@ -29,9 +30,12 @@ add_library(tessel_core STATIC
     src/core/clock.cpp
     src/core/memory.cpp
     src/core/string_id.cpp
+    src/core/job_system.cpp
+    src/core/profiler.cpp
+    src/core/system_manager.cpp
 )
 target_include_directories(tessel_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
-target_link_libraries(tessel_core PUBLIC glm::glm)
+target_link_libraries(tessel_core PUBLIC glm::glm Threads::Threads)
 target_link_libraries(tessel_core PRIVATE tessel_warnings)
 
 add_executable(Tessel src/main.cpp)
