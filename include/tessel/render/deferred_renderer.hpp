@@ -6,7 +6,6 @@
 #include "tessel/render/asset_manager.hpp"
 #include "tessel/render/camera.hpp"
 
-#include <memory>
 #include <string>
 #include <vector>
 
@@ -23,6 +22,11 @@ struct MeshDrawCmd {
     Material material;
 };
 
+struct DirectionalLight {
+    Vec3 direction{-0.4f, -0.8f, -0.4f};
+    Vec4 color{1.0f, 0.96f, 0.9f, 2.2f};
+};
+
 struct PointLight {
     Vec3 position{0.0f};
     Vec4 color{1.0f, 1.0f, 1.0f, 2.0f};
@@ -30,7 +34,12 @@ struct PointLight {
 };
 
 struct RenderSettings {
-    DebugView debug_view = DebugView::GBuffers;
+    DebugView debug_view = DebugView::Final;
+    bool ibl_enabled = true;
+    bool skydome_enabled = true;
+    f32 exposure = 0.25f;
+    Vec4 ambient{0.6f, 0.65f, 0.78f, 1.0f};
+    DirectionalLight sun;
 };
 
 class DeferredRenderer {
@@ -42,7 +51,7 @@ public:
 
     void begin_frame();
     void submit_mesh(const Mat4& transform, const Mesh* mesh, const Material& material);
-    void submit_point_light(const PointLight& /*light*/) {}
+    void submit_point_light(const PointLight& light);
     void render(const Camera& camera, AssetManager& assets);
 
     RenderSettings& settings() { return settings_; }
@@ -51,6 +60,8 @@ public:
 private:
     bool load_all_shaders();
     void pass_geometry(const Camera& camera, AssetManager& assets);
+    void pass_lighting(const Camera& camera, AssetManager& assets);
+    void pass_skydome(const Camera& camera, AssetManager& assets);
     void pass_final_blit();
 
     i32 width_ = 1280;
@@ -59,11 +70,17 @@ private:
     GLuint empty_vao_ = 0;
 
     Framebuffer gbuffer_;
+    Framebuffer scene_fbo_;
+
     Shader geometry_shader_;
+    Shader ambient_ibl_shader_;
+    Shader deferred_light_shader_;
+    Shader skydome_shader_;
     Shader debug_quad_shader_;
 
     RenderSettings settings_;
     std::vector<MeshDrawCmd> mesh_queue_;
+    std::vector<PointLight> point_lights_;
 };
 
 } // namespace tessel

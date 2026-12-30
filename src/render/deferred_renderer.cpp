@@ -13,14 +13,17 @@ bool DeferredRenderer::init(i32 width, i32 height, const std::string& shaders_di
 
     glGenVertexArrays(1, &empty_vao_);
 
-    // G-Buffer: Position(RGBA16F), NormalDepth(RGBA16F), Diffuse(RGBA8), Specular(RGBA16F)
     const std::vector<ColorAttachmentDesc> gbuf_descs = {
         {GL_RGBA16F, GL_RGBA, GL_FLOAT, false, true},
         {GL_RGBA16F, GL_RGBA, GL_FLOAT, false, true},
         {GL_RGBA8, GL_RGBA, GL_UNSIGNED_BYTE, true, true},
         {GL_RGBA16F, GL_RGBA, GL_FLOAT, false, true}
     };
+    const std::vector<ColorAttachmentDesc> r16_desc = {
+        {GL_RGBA16F, GL_RGBA, GL_FLOAT, true, true}
+    };
     if (!gbuffer_.create(width_, height_, gbuf_descs, true)) return false;
+    if (!scene_fbo_.create(width_, height_, r16_desc, true)) return false;
 
     if (!load_all_shaders()) return false;
     return check_gl_errors("DeferredRenderer::init");
@@ -30,13 +33,14 @@ bool DeferredRenderer::load_all_shaders() {
     auto p = [&](const std::string& file) { return shaders_dir_ + "/" + file; };
     bool ok = true;
     ok &= geometry_shader_.load_from_files(p("geometry.vert"), p("geometry.frag"));
+    ok &= ambient_ibl_shader_.load_from_files(p("fullscreen.vert"), p("ambient_ibl.frag"));
+    ok &= deferred_light_shader_.load_from_files(p("fullscreen.vert"), p("deferred_light.frag"));
+    ok &= skydome_shader_.load_from_files(p("skydome.vert"), p("skydome.frag"));
     ok &= debug_quad_shader_.load_from_files(p("fullscreen.vert"), p("debug_quad.frag"));
     return ok;
 }
 
-bool DeferredRenderer::reload_shaders() {
-    return load_all_shaders();
-}
+bool DeferredRenderer::reload_shaders() { return load_all_shaders(); }
 
 void DeferredRenderer::shutdown() {
     if (empty_vao_ != 0) {
@@ -44,8 +48,12 @@ void DeferredRenderer::shutdown() {
         empty_vao_ = 0;
     }
     geometry_shader_.destroy();
+    ambient_ibl_shader_.destroy();
+    deferred_light_shader_.destroy();
+    skydome_shader_.destroy();
     debug_quad_shader_.destroy();
     gbuffer_.destroy();
+    scene_fbo_.destroy();
 }
 
 void DeferredRenderer::resize(i32 width, i32 height) {
@@ -53,15 +61,21 @@ void DeferredRenderer::resize(i32 width, i32 height) {
     width_ = width;
     height_ = height;
     gbuffer_.resize(width_, height_);
+    scene_fbo_.resize(width_, height_);
 }
 
 void DeferredRenderer::begin_frame() {
     mesh_queue_.clear();
+    point_lights_.clear();
 }
 
 void DeferredRenderer::submit_mesh(const Mat4& transform, const Mesh* mesh, const Material& material) {
     if (!mesh || !mesh->valid()) return;
     mesh_queue_.push_back(MeshDrawCmd{transform, mesh, material});
+}
+
+void DeferredRenderer::submit_point_light(const PointLight& light) {
+    point_lights_.push_back(light);
 }
 
 void DeferredRenderer::pass_geometry(const Camera& camera, AssetManager& assets) {
@@ -91,9 +105,111 @@ void DeferredRenderer::pass_geometry(const Camera& camera, AssetManager& assets)
         const Texture2D* tex = assets.get_texture(cmd.material.texture_name);
         if (tex) tex->bind(0);
         else assets.white_texture().bind(0);
-
         cmd.mesh->draw();
     }
+    Shader::unbind();
+}
+
+void DeferredRenderer::pass_lighting(const Camera& camera, AssetManager& assets) {
+    TESSEL_PROFILE_SCOPE("Pass: Ambient/IBL + Lights");
+    scene_fbo_.bind();
+    glClearColor(0.04f, 0.05f, 0.09f, 1.0f);
+    glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+    glDisable(GL_DEPTH_TEST);
+    glDisable(GL_BLEND);
+    glBindVertexArray(empty_vao_);
+
+    const Texture2D* sky_tex = assets.get_hdr("Newport");
+    const Texture2D* irr_tex = assets.get_hdr("Newport_Irradiance");
+    const bool can_ibl = settings_.ibl_enabled && sky_tex && irr_tex;
+
+    ambient_ibl_shader_.bind();
+    for (int i = 0; i < 4; ++i) {
+        glActiveTexture(GL_TEXTURE0 + i);
+        glBindTexture(GL_TEXTURE_2D, gbuffer_.color_texture(i));
+    }
+    glActiveTexture(GL_TEXTURE4);
+    glBindTexture(GL_TEXTURE_2D, can_ibl ? sky_tex->id() : assets.white_texture().id());
+    glActiveTexture(GL_TEXTURE5);
+    glBindTexture(GL_TEXTURE_2D, can_ibl ? irr_tex->id() : assets.white_texture().id());
+    glActiveTexture(GL_TEXTURE6);
+    glBindTexture(GL_TEXTURE_2D, assets.white_texture().id());
+
+    ambient_ibl_shader_.set_int("uPositionMap", 0);
+    ambient_ibl_shader_.set_int("uNormalDepthMap", 1);
+    ambient_ibl_shader_.set_int("uDiffuseMap", 2);
+    ambient_ibl_shader_.set_int("uSpecularMap", 3);
+    ambient_ibl_shader_.set_int("uSkyMap", 4);
+    ambient_ibl_shader_.set_int("uIrradianceMap", 5);
+    ambient_ibl_shader_.set_int("uSSAOMap", 6);
+    ambient_ibl_shader_.set_vec4("uAmbient", settings_.ambient);
+    ambient_ibl_shader_.set_vec3("uEyePos", camera.position());
+    ambient_ibl_shader_.set_float("uSkyDimension", can_ibl ? static_cast<f32>(sky_tex->width() * sky_tex->height()) : 1.0f);
+    ambient_ibl_shader_.set_int("uUseIBL", can_ibl ? 1 : 0);
+    ambient_ibl_shader_.set_int("uUseSSAO", 0);
+    glDrawArrays(GL_TRIANGLES, 0, 3);
+
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_ONE, GL_ONE);
+    deferred_light_shader_.bind();
+    for (int i = 0; i < 4; ++i) {
+        glActiveTexture(GL_TEXTURE0 + i);
+        glBindTexture(GL_TEXTURE_2D, gbuffer_.color_texture(i));
+    }
+    glActiveTexture(GL_TEXTURE4);
+    glBindTexture(GL_TEXTURE_2D, assets.white_texture().id());
+    deferred_light_shader_.set_int("uPositionMap", 0);
+    deferred_light_shader_.set_int("uNormalDepthMap", 1);
+    deferred_light_shader_.set_int("uDiffuseMap", 2);
+    deferred_light_shader_.set_int("uSpecularMap", 3);
+    deferred_light_shader_.set_int("uShadowMap", 4);
+    deferred_light_shader_.set_vec3("uEyePos", camera.position());
+    deferred_light_shader_.set_int("uUseShadows", 0);
+    deferred_light_shader_.set_mat4("uLightView", Mat4(1.0f));
+    deferred_light_shader_.set_mat4("uLightProjection", Mat4(1.0f));
+    deferred_light_shader_.set_float("uShadowNear", 1.0f);
+    deferred_light_shader_.set_float("uShadowFar", 160.0f);
+    deferred_light_shader_.set_float("uESMExponent", 40.0f);
+
+    deferred_light_shader_.set_int("uLightType", 0);
+    deferred_light_shader_.set_vec3("uLightDir", settings_.sun.direction);
+    deferred_light_shader_.set_vec4("uLightColor", settings_.sun.color);
+    glDrawArrays(GL_TRIANGLES, 0, 3);
+
+    deferred_light_shader_.set_int("uLightType", 1);
+    for (const auto& light : point_lights_) {
+        deferred_light_shader_.set_vec3("uLightPos", light.position);
+        deferred_light_shader_.set_vec4("uLightColor", light.color);
+        deferred_light_shader_.set_float("uLightRadius", light.radius);
+        glDrawArrays(GL_TRIANGLES, 0, 3);
+    }
+
+    glDisable(GL_BLEND);
+    glBindVertexArray(0);
+    Shader::unbind();
+}
+
+void DeferredRenderer::pass_skydome(const Camera& camera, AssetManager& assets) {
+    if (!settings_.skydome_enabled) return;
+    const Texture2D* sky_tex = assets.get_hdr("Newport");
+    TESSEL_PROFILE_SCOPE("Pass: SkyDome");
+    scene_fbo_.bind();
+    glDisable(GL_DEPTH_TEST);
+    glDisable(GL_BLEND);
+    glBindVertexArray(empty_vao_);
+    skydome_shader_.bind();
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, gbuffer_.color_texture(0));
+    glActiveTexture(GL_TEXTURE1);
+    glBindTexture(GL_TEXTURE_2D, sky_tex ? sky_tex->id() : assets.white_texture().id());
+    skydome_shader_.set_int("uPositionMap", 0);
+    skydome_shader_.set_int("uSkyMap", 1);
+    skydome_shader_.set_int("uUseSkyMap", sky_tex ? 1 : 0);
+    skydome_shader_.set_float("uExposure", settings_.exposure);
+    skydome_shader_.set_mat4("uInvProjection", glm::inverse(camera.projection()));
+    skydome_shader_.set_mat4("uInvView", glm::inverse(camera.view()));
+    glDrawArrays(GL_TRIANGLES, 0, 3);
+    glBindVertexArray(0);
     Shader::unbind();
 }
 
@@ -102,22 +218,24 @@ void DeferredRenderer::pass_final_blit() {
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
     glDisable(GL_DEPTH_TEST);
     glDisable(GL_BLEND);
-
     glBindVertexArray(empty_vao_);
     debug_quad_shader_.bind();
-    for (int i = 0; i < 4; ++i) {
-        glActiveTexture(GL_TEXTURE0 + i);
-        glBindTexture(GL_TEXTURE_2D, gbuffer_.color_texture(i));
-    }
-    // Display diffuse as uSceneMap when in Final mode, or 2x2 G-Buffer split
-    debug_quad_shader_.set_int("uSceneMap", 2);
-    debug_quad_shader_.set_int("uPositionMap", 0);
-    debug_quad_shader_.set_int("uNormalDepthMap", 1);
-    debug_quad_shader_.set_int("uDiffuseMap", 2);
-    debug_quad_shader_.set_int("uSpecularMap", 3);
-    debug_quad_shader_.set_int("uShadowMap", 0);
-    debug_quad_shader_.set_int("uBlurredShadowMap", 0);
-    debug_quad_shader_.set_int("uSSAOMap", 2);
+    glActiveTexture(GL_TEXTURE0); glBindTexture(GL_TEXTURE_2D, scene_fbo_.color_texture(0));
+    glActiveTexture(GL_TEXTURE1); glBindTexture(GL_TEXTURE_2D, gbuffer_.color_texture(0));
+    glActiveTexture(GL_TEXTURE2); glBindTexture(GL_TEXTURE_2D, gbuffer_.color_texture(1));
+    glActiveTexture(GL_TEXTURE3); glBindTexture(GL_TEXTURE_2D, gbuffer_.color_texture(2));
+    glActiveTexture(GL_TEXTURE4); glBindTexture(GL_TEXTURE_2D, gbuffer_.color_texture(3));
+    glActiveTexture(GL_TEXTURE5); glBindTexture(GL_TEXTURE_2D, scene_fbo_.color_texture(0));
+    glActiveTexture(GL_TEXTURE6); glBindTexture(GL_TEXTURE_2D, scene_fbo_.color_texture(0));
+    glActiveTexture(GL_TEXTURE7); glBindTexture(GL_TEXTURE_2D, scene_fbo_.color_texture(0));
+    debug_quad_shader_.set_int("uSceneMap", 0);
+    debug_quad_shader_.set_int("uPositionMap", 1);
+    debug_quad_shader_.set_int("uNormalDepthMap", 2);
+    debug_quad_shader_.set_int("uDiffuseMap", 3);
+    debug_quad_shader_.set_int("uSpecularMap", 4);
+    debug_quad_shader_.set_int("uShadowMap", 5);
+    debug_quad_shader_.set_int("uBlurredShadowMap", 6);
+    debug_quad_shader_.set_int("uSSAOMap", 7);
     debug_quad_shader_.set_int("uMode", static_cast<i32>(settings_.debug_view));
     debug_quad_shader_.set_float("uESMExponent", 40.0f);
     glDrawArrays(GL_TRIANGLES, 0, 3);
@@ -127,6 +245,8 @@ void DeferredRenderer::pass_final_blit() {
 
 void DeferredRenderer::render(const Camera& camera, AssetManager& assets) {
     pass_geometry(camera, assets);
+    pass_lighting(camera, assets);
+    pass_skydome(camera, assets);
     pass_final_blit();
 }
 
