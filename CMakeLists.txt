@@ -1,0 +1,40 @@
+cmake_minimum_required(VERSION 3.20)
+project(Tessel VERSION 0.1.0 LANGUAGES CXX)
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+
+enable_testing()
+include(FetchContent)
+
+FetchContent_Declare(
+    glm
+    GIT_REPOSITORY https://github.com/g-truc/glm.git
+    GIT_TAG 1.0.1
+    GIT_SHALLOW TRUE
+    FIND_PACKAGE_ARGS
+)
+FetchContent_MakeAvailable(glm)
+
+add_library(tessel_warnings INTERFACE)
+if(MSVC)
+    target_compile_options(tessel_warnings INTERFACE /W4 /permissive-)
+else()
+    target_compile_options(tessel_warnings INTERFACE -Wall -Wextra -Wpedantic)
+endif()
+
+add_library(tessel_core STATIC
+    src/core/clock.cpp
+)
+target_include_directories(tessel_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
+target_link_libraries(tessel_core PUBLIC glm::glm)
+target_link_libraries(tessel_core PRIVATE tessel_warnings)
+
+add_executable(Tessel src/main.cpp)
+target_link_libraries(Tessel PRIVATE tessel_core tessel_warnings)
+
+add_executable(tessel_tests tests/test_main.cpp)
+target_link_libraries(tessel_tests PRIVATE tessel_core tessel_warnings)
+add_test(NAME tessel_tests COMMAND tessel_tests)
