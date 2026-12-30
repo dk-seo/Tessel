@@ -33,6 +33,7 @@ add_library(tessel_core STATIC
     src/core/job_system.cpp
     src/core/profiler.cpp
     src/core/system_manager.cpp
+    src/core/ecs.cpp
 )
 target_include_directories(tessel_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_link_libraries(tessel_core PUBLIC glm::glm Threads::Threads)
