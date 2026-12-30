@@ -101,14 +101,24 @@ target_link_libraries(tessel_platform PUBLIC tessel_core glfw ufbx ${TESSEL_PLAT
 target_link_libraries(tessel_platform PRIVATE tessel_warnings)
 target_compile_definitions(tessel_platform PUBLIC ${TESSEL_PLATFORM_DEFS})
 
-add_library(tessel_render STATIC src/render/camera.cpp)
+add_library(tessel_render STATIC
+    src/render/camera.cpp
+    src/render/material.cpp
+    src/render/asset_manager.cpp
+    src/render/deferred_renderer.cpp
+)
 target_include_directories(tessel_render PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_link_libraries(tessel_render PUBLIC tessel_platform)
 target_link_libraries(tessel_render PRIVATE tessel_warnings)
 
+add_library(tessel_engine STATIC src/engine/components.cpp)
+target_include_directories(tessel_engine PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
+target_link_libraries(tessel_engine PUBLIC tessel_render)
+target_link_libraries(tessel_engine PRIVATE tessel_warnings)
+
 add_executable(Tessel src/main.cpp)
-target_link_libraries(Tessel PRIVATE tessel_render tessel_warnings)
+target_link_libraries(Tessel PRIVATE tessel_engine tessel_warnings)
 
 add_executable(tessel_tests tests/test_main.cpp)
-target_link_libraries(tessel_tests PRIVATE tessel_render tessel_warnings)
+target_link_libraries(tessel_tests PRIVATE tessel_engine tessel_warnings)
 add_test(NAME tessel_tests COMMAND tessel_tests)

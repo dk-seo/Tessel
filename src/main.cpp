@@ -1,14 +1,14 @@
 #include "tessel/core/clock.hpp"
-#include "tessel/platform/gl.hpp"
+#include "tessel/core/ecs.hpp"
+#include "tessel/engine/components.hpp"
 #include "tessel/platform/input.hpp"
-#include "tessel/platform/mesh.hpp"
-#include "tessel/platform/shader.hpp"
 #include "tessel/platform/window.hpp"
+#include "tessel/render/asset_manager.hpp"
 #include "tessel/render/camera.hpp"
+#include "tessel/render/deferred_renderer.hpp"
 
 #include <GLFW/glfw3.h>
 #include <cstring>
-#include <iostream>
 
 int main(int argc, char** argv) {
     bool headless = false;
@@ -16,79 +16,73 @@ int main(int argc, char** argv) {
         if (std::strcmp(argv[i], "--headless-smoke") == 0) headless = true;
     }
 
+    tessel::register_engine_components();
+
     tessel::Window window;
-    if (!window.init({1280, 720, "Tessel Lesson 07 — OpenGL 4.1 Meshes", !headless, !headless, false})) {
-        return 1;
-    }
+    if (!window.init({1280, 720, "Tessel Lesson 08 — Deferred G-Buffer (F6)", !headless, !headless, false})) return 1;
     tessel::EventBus bus;
     tessel::Input input;
     input.attach(window, &bus);
 
-    tessel::Shader shader;
-    const std::string sd = TESSEL_DEFAULT_SHADERS_DIR;
-    if (!shader.load_from_files(sd + "/geometry.vert", sd + "/forward_demo.frag")) {
-        return 1;
-    }
+    tessel::AssetManager assets;
+    assets.init_procedural();
 
-    auto cube = tessel::Mesh::create_cube();
-    auto sphere = tessel::Mesh::create_sphere(16, 24);
-    auto torus = tessel::Mesh::create_torus(0.5f, 0.14f, 32, 16);
+    tessel::DeferredRenderer renderer;
+    if (!renderer.init(window.framebuffer_width(), window.framebuffer_height(), assets.shaders_dir(), assets)) return 1;
 
     tessel::Camera camera;
     camera.set_perspective(45.0f, window.aspect_ratio(), 0.5f, 100.0f);
     window.on_framebuffer_resize = [&](tessel::i32 fbw, tessel::i32 fbh) {
-        if (fbw > 0 && fbh > 0) camera.set_perspective(45.0f, window.aspect_ratio(), 0.5f, 100.0f);
+        if (fbw > 0 && fbh > 0) {
+            renderer.resize(fbw, fbh);
+            camera.set_perspective(45.0f, window.aspect_ratio(), 0.5f, 100.0f);
+        }
     };
-    camera.set_position({0.0f, 3.0f, 8.0f});
-    camera.set_target({0.0f, 0.0f, 0.0f});
+    camera.set_position({0.0f, 6.0f, 12.0f});
+    camera.set_target({0.0f, 1.0f, 0.0f});
     camera.update_view();
     tessel::DebugCamera debug_cam;
 
-    tessel::Clock clock(1.0 / 60.0);
-    tessel::f32 angle = 0.0f;
-    int frames = 0;
+    tessel::World world;
+    auto spawn = [&](const char* name, const char* mesh, const char* mat, tessel::Vec3 pos, tessel::Vec3 scale) {
+        auto* e = world.create_entity(name);
+        auto* tc = e->add_component<tessel::TransformComponent>();
+        tc->position = pos; tc->scale = scale;
+        auto* mr = e->add_component<tessel::MeshRendererComponent>(&renderer, &assets);
+        mr->mesh_name = mesh; mr->material_name = mat;
+    };
+    spawn("Floor", "Cube", "FloorGrid", {0, -0.5f, 0}, {16, 1, 16});
+    spawn("Cube", "Cube", "BrickCoral", {-3.0f, 1.0f, 0}, {2.0f, 2.0f, 2.0f});
+    spawn("Sphere", "Sphere", "PlayerCyan", {0.0f, 1.2f, 0}, {2.2f, 2.2f, 2.2f});
+    spawn("Torus", "Torus", "AccretionOrange", {3.2f, 1.4f, 0}, {2.6f, 2.6f, 2.6f});
+    world.init_all();
 
+    tessel::Clock clock(1.0 / 60.0);
+    int frames = 0;
     while (!window.should_close() && (!headless || frames < 3)) {
         input.begin_frame();
         window.poll_events();
         const tessel::f32 dt = headless ? (1.0f / 60.0f) : clock.tick();
         if (input.consume_key_trigger(GLFW_KEY_ESCAPE)) window.request_close();
-        angle += dt * 45.0f;
+        if (input.consume_key_trigger(GLFW_KEY_F6)) {
+            auto& s = renderer.settings();
+            s.debug_view = (s.debug_view == tessel::DebugView::GBuffers) ? tessel::DebugView::Final : tessel::DebugView::GBuffers;
+        }
+        if (input.consume_key_trigger(GLFW_KEY_F9)) renderer.reload_shaders();
         debug_cam.update(camera, input, dt, !headless);
 
-        glViewport(0, 0, window.framebuffer_width(), window.framebuffer_height());
-        glClearColor(0.08f, 0.10f, 0.16f, 1.0f);
-        glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
-        glEnable(GL_DEPTH_TEST);
-
-        shader.bind();
-        shader.set_mat4("uView", camera.view());
-        shader.set_mat4("uProjection", camera.projection());
-        shader.set_vec3("uLightDir", {-0.4f, -0.8f, -0.5f});
-
-        auto draw_one = [&](const tessel::Mesh& mesh, const tessel::Vec3& pos, const tessel::Vec3& color) {
-            tessel::Mat4 m = glm::translate(tessel::Mat4(1.0f), pos);
-            m = glm::rotate(m, glm::radians(angle), {0.3f, 1.0f, 0.1f});
-            shader.set_mat4("uModel", m);
-            shader.set_mat3("uNormalMatrix", glm::transpose(glm::inverse(tessel::Mat3(m))));
-            shader.set_vec3("uColor", color);
-            mesh.draw();
-        };
-
-        draw_one(cube,   {-2.5f, 0.0f, 0.0f}, {0.95f, 0.35f, 0.35f});
-        draw_one(sphere, { 0.0f, 0.0f, 0.0f}, {0.25f, 0.85f, 1.00f});
-        draw_one(torus,  { 2.5f, 0.0f, 0.0f}, {1.00f, 0.72f, 0.22f});
-
+        renderer.begin_frame();
+        world.draw_all(dt);
+        renderer.render(camera, assets);
         window.swap_buffers();
         input.clear_triggers();
         ++frames;
     }
 
-    const bool ok = tessel::check_gl_errors("lesson07");
-    cube.destroy();
-    sphere.destroy();
-    torus.destroy();
-    shader.destroy();
+    const bool ok = tessel::check_gl_errors("lesson08");
+    world.clear();
+    renderer.shutdown();
+    assets.shutdown();
     window.shutdown();
     return ok ? 0 : 1;
 }
