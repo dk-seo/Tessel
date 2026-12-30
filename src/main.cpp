@@ -19,7 +19,7 @@ int main(int argc, char** argv) {
     tessel::register_engine_components();
 
     tessel::Window window;
-    if (!window.init({1280, 720, "Tessel Lesson 10 — Exponential Shadow Maps (F6/F7/F8)", !headless, !headless, false})) return 1;
+    if (!window.init({1280, 720, "Tessel Lesson 11 — SSAO & Particles (F6/F7/F8)", !headless, !headless, false})) return 1;
     tessel::EventBus bus;
     tessel::Input input;
     input.attach(window, &bus);
@@ -57,6 +57,7 @@ int main(int argc, char** argv) {
     spawn("Torus", "Torus", "AccretionOrange", {3.2f, 1.4f, 0}, {2.6f, 2.6f, 2.6f});
     world.init_all();
 
+    renderer.spawn_particle_burst({0.0f, 2.2f, 0.0f}, {1.0f, 0.85f, 0.25f, 1.0f}, 24);
     tessel::Clock clock(1.0 / 60.0);
     int frames = 0;
     while (!window.should_close() && (!headless || frames < 3)) {
@@ -79,6 +80,7 @@ int main(int argc, char** argv) {
         if (input.consume_key_trigger(GLFW_KEY_F9)) renderer.reload_shaders();
         debug_cam.update(camera, input, dt, !headless);
 
+        renderer.update_particles(dt);
         renderer.begin_frame();
         world.draw_all(dt);
         renderer.render(camera, assets);
@@ -87,7 +89,7 @@ int main(int argc, char** argv) {
         ++frames;
     }
 
-    const bool ok = tessel::check_gl_errors("lesson10");
+    const bool ok = tessel::check_gl_errors("lesson11");
     world.clear();
     renderer.shutdown();
     assets.shutdown();
