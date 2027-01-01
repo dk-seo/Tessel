@@ -11,6 +11,8 @@ class Camera;
 class DeferredRenderer;
 class EventBus;
 class Input;
+class ScriptManager;
+class ScriptStateStore;
 class Window;
 class World;
 
@@ -28,6 +30,8 @@ struct SampleContext {
     Input* input = nullptr;
     EventBus* events = nullptr;
     Window* window = nullptr;
+    ScriptManager* script_manager = nullptr;
+    ScriptStateStore* script_state = nullptr;
     Vec2 viewport_size{0.0f};
     bool ui_captures_mouse = false;
     bool ui_captures_keyboard = false;

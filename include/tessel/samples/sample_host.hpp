@@ -11,6 +11,7 @@
 #include "tessel/render/camera.hpp"
 #include "tessel/render/deferred_renderer.hpp"
 #include "tessel/samples/sample_game.hpp"
+#include "tessel/script/script_manager.hpp"
 
 #include <memory>
 #include <string>
@@ -45,8 +46,12 @@ private:
     DeferredRenderer renderer_;
     Camera camera_;
     DebugCamera debug_camera_;
-    World world_;
+    // Script runtime MUST outlive world_ so ScriptComponent::on_shutdown()
+    // executes while Lua/Python VMs are still alive.
     ComponentContext comp_ctx_;
+    ScriptStateStore script_state_;
+    ScriptManager script_manager_;
+    World world_;
     EditorUI editor_ui_;
     SampleContext ctx_;
 

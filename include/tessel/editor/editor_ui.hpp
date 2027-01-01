@@ -26,6 +26,7 @@ struct EditorCallbacks {
     std::function<void(std::size_t)> on_select_sample;
     std::function<void()> on_restart_sample;
     std::function<void()> on_reload_shaders;
+    std::function<void()> on_reload_scripts;
     std::function<void()> on_reset_camera;
     std::function<void()> on_draw_game_hud;
 };
