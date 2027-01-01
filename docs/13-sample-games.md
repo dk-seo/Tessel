@@ -2,6 +2,7 @@
 
 - **Branch**: `tutorial-13-sample-games` (merged into `main`)
 - **Previous**: [Lesson 12 — Dear ImGui Editor Overlay](12-imgui-editor.md)
+- **Next**: [Lesson 14 — Advanced Reflection, Factories, & Serialization](14-advanced-reflection.md)
 - **Prerequisites**: Lessons 00–12 (the complete Tessel engine!).
 
 ## Learning Objectives

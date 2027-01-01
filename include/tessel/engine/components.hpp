@@ -16,6 +16,11 @@ public:
     std::string type_name() const override { return "TransformComponent"; }
     Mat4 world_matrix() const;
 
+    void translate(const Vec3& delta) { position += delta; }
+    void rotate_euler(const Vec3& delta_deg) { rotation += delta_deg; }
+    void set_position(const Vec3& pos) { position = pos; }
+    Vec3 forward() const;
+
     Vec3 position{0.0f};
     Vec3 scale{1.0f};
     Vec3 rotation{0.0f}; // Euler degrees (YXZ)
@@ -41,6 +46,7 @@ class BoxColliderComponent : public Component {
 public:
     std::string type_name() const override { return "BoxColliderComponent"; }
     void on_update(f32 dt) override;
+    void sync_obb() { on_update(0.0f); }
 
     AABB local_aabb{Vec3{-0.5f}, Vec3{0.5f}};
     OBB world_obb{};

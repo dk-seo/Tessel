@@ -60,6 +60,10 @@ bool SampleHost::init(const HostOptions& options) {
     ctx_.events = &event_bus_;
     ctx_.window = &window_;
 
+    comp_ctx_.set(&renderer_);
+    comp_ctx_.set(&assets_);
+    comp_ctx_.set(&world_);
+
     samples_.push_back(std::make_unique<ArenaDodgerSample>());
     samples_.push_back(std::make_unique<BrickBreakerSample>());
     samples_.push_back(std::make_unique<RayPickShooterSample>());
@@ -197,7 +201,7 @@ int SampleHost::run() {
         info.controls_hint = samples_[active_index_]->controls_hint();
 
         editor_ui_.begin_frame();
-        editor_ui_.draw(world_, renderer_, camera_, clock_.fps(), info, cb);
+        editor_ui_.draw(world_, renderer_, camera_, clock_.fps(), info, cb, &comp_ctx_);
         editor_ui_.end_frame();
 
         window_.swap_buffers();

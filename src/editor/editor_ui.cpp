@@ -9,7 +9,9 @@
 #include <imgui_impl_glfw.h>
 #include <imgui_impl_opengl3.h>
 
+#include <algorithm>
 #include <cstring>
+#include <limits>
 
 namespace tessel {
 
@@ -60,7 +62,7 @@ bool EditorUI::wants_keyboard_capture() const {
     return ImGui::GetIO().WantCaptureKeyboard;
 }
 
-void EditorUI::draw_inspector(Entity* entity) {
+void EditorUI::draw_inspector(Entity* entity, const ComponentContext* comp_ctx) {
     if (!entity) {
         ImGui::TextDisabled("Select an entity from the hierarchy.");
         return;
@@ -75,63 +77,213 @@ void EditorUI::draw_inspector(Entity* entity) {
     ImGui::Separator();
 
     const auto& registry = TypeRegistry::instance();
+    std::string pending_remove_type;
+
     for (const auto& comp : entity->components()) {
         const std::string cname = comp->type_name();
-        if (ImGui::CollapsingHeader(cname.c_str(), ImGuiTreeNodeFlags_DefaultOpen)) {
-            ImGui::PushID(comp.get());
-            const TypeInfo* info = registry.find_type(cname);
+        ImGui::PushID(comp.get());
+        const bool open = ImGui::CollapsingHeader(cname.c_str(), ImGuiTreeNodeFlags_DefaultOpen);
+        const TypeInfo* info = registry.find_type(cname);
+
+        if (open) {
+            if (info && info->factory.remove_from_entity) {
+                if (ImGui::SmallButton("Remove Component")) {
+                    pending_remove_type = cname;
+                }
+            }
             if (!info) {
                 ImGui::TextDisabled("(No reflected fields)");
             } else {
                 for (const auto& field : info->fields) {
-                    FieldValue val = field.getter(comp.get());
+                    const FieldValue val = field.getter(comp.get());
+                    const bool ro = field.attrs.read_only;
+                    const f32 step = field.attrs.step > 0.0f ? field.attrs.step : 0.1f;
+
+                    if (ro) ImGui::BeginDisabled();
+
                     switch (field.type) {
+                        case FieldType::Void:
+                            ImGui::TextDisabled("%s: (void)", field.name.c_str());
+                            break;
                         case FieldType::Bool: {
-                            bool b = std::get<bool>(val);
-                            if (ImGui::Checkbox(field.name.c_str(), &b)) field.setter(comp.get(), b);
+                            if (const auto* bp = std::get_if<bool>(&val)) {
+                                bool b = *bp;
+                                if (ImGui::Checkbox(field.name.c_str(), &b) && !ro) field.setter(comp.get(), b);
+                            }
                             break;
                         }
                         case FieldType::Int: {
-                            i32 v = std::get<i32>(val);
-                            if (ImGui::DragInt(field.name.c_str(), &v)) field.setter(comp.get(), v);
+                            if (const auto* ip = std::get_if<i32>(&val)) {
+                                i32 v = *ip;
+                                const bool changed = field.attrs.has_range
+                                    ? ImGui::SliderInt(field.name.c_str(), &v,
+                                                       static_cast<int>(field.attrs.min_val),
+                                                       static_cast<int>(field.attrs.max_val))
+                                    : ImGui::DragInt(field.name.c_str(), &v, step);
+                                if (changed && !ro) field.setter(comp.get(), v);
+                            }
+                            break;
+                        }
+                        case FieldType::UInt: {
+                            if (const auto* up = std::get_if<u32>(&val)) {
+                                int v = static_cast<int>(std::min<u64>(
+                                    *up, static_cast<u64>(std::numeric_limits<int>::max())));
+                                if (ImGui::DragInt(field.name.c_str(), &v, 1.0f, 0, std::numeric_limits<int>::max()) && !ro) {
+                                    field.setter(comp.get(), static_cast<u32>(std::max(0, v)));
+                                }
+                            }
                             break;
                         }
                         case FieldType::Float: {
-                            f32 v = std::get<f32>(val);
-                            if (ImGui::DragFloat(field.name.c_str(), &v, 0.05f)) field.setter(comp.get(), v);
+                            if (const auto* fp = std::get_if<f32>(&val)) {
+                                f32 v = *fp;
+                                const bool changed = field.attrs.has_range
+                                    ? ImGui::SliderFloat(field.name.c_str(), &v, field.attrs.min_val, field.attrs.max_val)
+                                    : ImGui::DragFloat(field.name.c_str(), &v, step);
+                                if (changed && !ro) field.setter(comp.get(), v);
+                            }
+                            break;
+                        }
+                        case FieldType::Double: {
+                            if (const auto* dp = std::get_if<f64>(&val)) {
+                                f32 v = static_cast<f32>(*dp);
+                                if (ImGui::DragFloat(field.name.c_str(), &v, step) && !ro) {
+                                    field.setter(comp.get(), static_cast<f64>(v));
+                                }
+                            }
                             break;
                         }
                         case FieldType::String: {
-                            std::string s = std::get<std::string>(val);
-                            char buf[256]{};
-                            std::strncpy(buf, s.c_str(), sizeof(buf) - 1);
-                            if (ImGui::InputText(field.name.c_str(), buf, sizeof(buf))) {
-                                field.setter(comp.get(), std::string(buf));
+                            if (const auto* sp = std::get_if<std::string>(&val)) {
+                                char buf[256]{};
+                                std::strncpy(buf, sp->c_str(), sizeof(buf) - 1);
+                                if (ImGui::InputText(field.name.c_str(), buf, sizeof(buf)) && !ro) {
+                                    field.setter(comp.get(), std::string(buf));
+                                }
                             }
                             break;
                         }
                         case FieldType::Vec2: {
-                            Vec2 v = std::get<Vec2>(val);
-                            if (ImGui::DragFloat2(field.name.c_str(), &v.x, 0.1f)) field.setter(comp.get(), v);
+                            if (const auto* v2 = std::get_if<Vec2>(&val)) {
+                                Vec2 v = *v2;
+                                if (ImGui::DragFloat2(field.name.c_str(), &v.x, step) && !ro) field.setter(comp.get(), v);
+                            }
                             break;
                         }
                         case FieldType::Vec3: {
-                            Vec3 v = std::get<Vec3>(val);
-                            if (ImGui::DragFloat3(field.name.c_str(), &v.x, 0.1f)) field.setter(comp.get(), v);
+                            if (const auto* v3 = std::get_if<Vec3>(&val)) {
+                                Vec3 v = *v3;
+                                if (ImGui::DragFloat3(field.name.c_str(), &v.x, step) && !ro) field.setter(comp.get(), v);
+                            }
                             break;
                         }
                         case FieldType::Vec4: {
-                            Vec4 v = std::get<Vec4>(val);
-                            bool changed = ImGui::ColorEdit3(field.name.c_str(), &v.x);
-                            std::string intensity_label = field.name + " Intensity";
-                            changed |= ImGui::DragFloat(intensity_label.c_str(), &v.w, 0.1f, 0.0f, 100.0f);
-                            if (changed) field.setter(comp.get(), v);
+                            if (const auto* v4 = std::get_if<Vec4>(&val)) {
+                                Vec4 v = *v4;
+                                if (field.attrs.hint == FieldHint::ColorHDR) {
+                                    bool changed = ImGui::ColorEdit3(field.name.c_str(), &v.x);
+                                    std::string intensity_label = field.name + " Intensity";
+                                    changed |= ImGui::DragFloat(intensity_label.c_str(), &v.w, 0.1f, 0.0f, 100.0f);
+                                    if (changed && !ro) field.setter(comp.get(), v);
+                                } else if (field.attrs.hint == FieldHint::ColorRGB) {
+                                    if (ImGui::ColorEdit3(field.name.c_str(), &v.x) && !ro) field.setter(comp.get(), v);
+                                } else {
+                                    if (ImGui::DragFloat4(field.name.c_str(), &v.x, step) && !ro) field.setter(comp.get(), v);
+                                }
+                            }
+                            break;
+                        }
+                        case FieldType::Quat: {
+                            if (const auto* qp = std::get_if<Quat>(&val)) {
+                                Quat q = *qp;
+                                f32 vals[4]{q.x, q.y, q.z, q.w};
+                                if (ImGui::DragFloat4(field.name.c_str(), vals, 0.01f) && !ro) {
+                                    const Quat raw(vals[3], vals[0], vals[1], vals[2]);
+                                    if (glm::length(raw) > 1e-6f) {
+                                        field.setter(comp.get(), glm::normalize(raw));
+                                    }
+                                }
+                            }
+                            break;
+                        }
+                        case FieldType::Mat4:
+                            ImGui::TextDisabled("%s: (Mat4)", field.name.c_str());
+                            break;
+                        case FieldType::StringId: {
+                            if (const auto* sid = std::get_if<StringId>(&val)) {
+                                ImGui::Text("%s: %s", field.name.c_str(), StringInterner::instance().resolve(*sid).c_str());
+                            }
+                            break;
+                        }
+                        case FieldType::EntityId: {
+                            if (const auto* eid = std::get_if<EntityId>(&val)) {
+                                int v = static_cast<int>(std::min<u64>(
+                                    eid->value, static_cast<u64>(std::numeric_limits<int>::max())));
+                                if (ImGui::DragInt(field.name.c_str(), &v, 1.0f, 0, std::numeric_limits<int>::max()) && !ro) {
+                                    field.setter(comp.get(), EntityId{static_cast<u32>(std::max(0, v))});
+                                }
+                            }
+                            break;
+                        }
+                        case FieldType::Enum: {
+                            if (const auto* ip = std::get_if<i32>(&val)) {
+                                const i32 cur = *ip;
+                                const EnumInfo* einfo = registry.find_enum(field.attrs.enum_type);
+                                if (!einfo || einfo->entries.empty()) {
+                                    int v = cur;
+                                    if (ImGui::DragInt(field.name.c_str(), &v) && !ro) field.setter(comp.get(), v);
+                                } else {
+                                    const std::string* preview = einfo->name_of(cur);
+                                    if (ImGui::BeginCombo(field.name.c_str(), preview ? preview->c_str() : "?")) {
+                                        for (const auto& entry : einfo->entries) {
+                                            const bool is_sel = (entry.value == cur);
+                                            if (ImGui::Selectable(entry.name.c_str(), is_sel) && !ro) {
+                                                field.setter(comp.get(), entry.value);
+                                            }
+                                            if (is_sel) ImGui::SetItemDefaultFocus();
+                                        }
+                                        ImGui::EndCombo();
+                                    }
+                                }
+                            }
                             break;
                         }
                     }
+
+                    if (!field.attrs.tooltip.empty() && ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) {
+                        ImGui::SetTooltip("%s", field.attrs.tooltip.c_str());
+                    }
+
+                    if (ro) ImGui::EndDisabled();
                 }
             }
-            ImGui::PopID();
+        }
+        ImGui::PopID();
+    }
+
+    if (!pending_remove_type.empty()) {
+        if (const TypeInfo* rinfo = registry.find_type(pending_remove_type); rinfo && rinfo->factory.remove_from_entity) {
+            rinfo->factory.remove_from_entity(*entity);
+        }
+    }
+
+    if (comp_ctx) {
+        ImGui::Separator();
+        if (ImGui::BeginCombo("+ Add Component", "Select type...")) {
+            auto comp_types = registry.component_types();
+            std::sort(comp_types.begin(), comp_types.end(),
+                      [](const TypeInfo* a, const TypeInfo* b) { return a->name < b->name; });
+            for (const TypeInfo* tinfo : comp_types) {
+                if (tinfo->factory.get_from_entity && tinfo->factory.get_from_entity(*entity) != nullptr) {
+                    continue;
+                }
+                if (ImGui::Selectable(tinfo->name.c_str())) {
+                    if (Component* created = tinfo->factory.add_to_entity(*entity, *comp_ctx)) {
+                        created->on_init();
+                    }
+                }
+            }
+            ImGui::EndCombo();
         }
     }
 }
@@ -141,7 +293,8 @@ void EditorUI::draw(World& world,
                     Camera& camera,
                     f32 fps,
                     const EditorSampleInfo& sample_info,
-                    const EditorCallbacks& callbacks) {
+                    const EditorCallbacks& callbacks,
+                    const ComponentContext* comp_ctx) {
     if (!initialized_) return;
 
     // Compact always-on sample game HUD
@@ -158,7 +311,7 @@ void EditorUI::draw(World& world,
         }
         ImGui::Separator();
         ImGui::TextDisabled("%s", sample_info.controls_hint.c_str());
-        ImGui::TextDisabled("1/2/3: Switch Game | R: Restart | F1: Editor | F6-F8: Debug | F9: Shaders");
+        ImGui::TextDisabled("1-3: Switch Game | R: Restart | F1: Editor | F6-F8: Debug | F9: Shaders");
     }
     ImGui::End();
 
@@ -221,7 +374,7 @@ void EditorUI::draw(World& world,
     ImGui::SetNextWindowPos(ImVec2(980.0f, 32.0f), ImGuiCond_FirstUseEver);
     ImGui::SetNextWindowSize(ImVec2(285.0f, 320.0f), ImGuiCond_FirstUseEver);
     if (ImGui::Begin("Inspector")) {
-        draw_inspector(world.find_by_id(selected_entity_id_));
+        draw_inspector(world.find_by_id(selected_entity_id_), comp_ctx);
     }
     ImGui::End();
 

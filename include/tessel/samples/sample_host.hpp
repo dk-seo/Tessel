@@ -3,6 +3,7 @@
 #include "tessel/core/clock.hpp"
 #include "tessel/core/ecs.hpp"
 #include "tessel/core/event_bus.hpp"
+#include "tessel/core/reflection.hpp"
 #include "tessel/editor/editor_ui.hpp"
 #include "tessel/platform/input.hpp"
 #include "tessel/platform/window.hpp"
@@ -45,6 +46,7 @@ private:
     Camera camera_;
     DebugCamera debug_camera_;
     World world_;
+    ComponentContext comp_ctx_;
     EditorUI editor_ui_;
     SampleContext ctx_;
 
