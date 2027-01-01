@@ -27,6 +27,7 @@ endif()
 
 add_library(tessel_core STATIC
     src/core/clock.cpp
+    src/core/memory.cpp
 )
 target_include_directories(tessel_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_link_libraries(tessel_core PUBLIC glm::glm)
