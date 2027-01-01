@@ -1,6 +1,7 @@
 #pragma once
 
 #include "tessel/core/ecs.hpp"
+#include "tessel/core/reflection.hpp"
 #include "tessel/core/types.hpp"
 
 #include <functional>
@@ -40,7 +41,8 @@ public:
               Camera& camera,
               f32 fps,
               const EditorSampleInfo& sample_info,
-              const EditorCallbacks& callbacks);
+              const EditorCallbacks& callbacks,
+              const ComponentContext* comp_ctx = nullptr);
     void end_frame();
 
     bool visible() const { return visible_; }
@@ -51,7 +53,7 @@ public:
     bool wants_keyboard_capture() const;
 
 private:
-    void draw_inspector(Entity* entity);
+    void draw_inspector(Entity* entity, const ComponentContext* comp_ctx);
 
     bool initialized_ = false;
     bool visible_ = true;

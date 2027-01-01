@@ -269,6 +269,7 @@ add_executable(tessel_tests
     tests/platform/mesh.cpp
     tests/render/camera.cpp
     tests/render/material.cpp
+    tests/engine/components.cpp
     tests/samples/arena_dodger.cpp
     tests/samples/brick_breaker.cpp
     tests/samples/ray_pick_shooter.cpp
@@ -295,6 +296,7 @@ foreach(TESSEL_TEST_SUITE
     platform.mesh
     render.camera
     render.material
+    engine.components
     samples.arena
     samples.breakout
     samples.gallery

@@ -58,7 +58,15 @@ Part II layers an **OpenGL 4.1 Core** deferred renderer (explicitly compatible w
 | 10 | `tutorial-10-esm-shadows` | [10-esm-shadows.md](10-esm-shadows.md) | Exponential Shadow Maps (`GL_R32F`), float32 overflow bounds, 2-pass separable Gaussian fragment blur, `F7`/`F8` debug views |
 | 11 | `tutorial-11-ssao-particles` | [11-ssao-particles.md](11-ssao-particles.md) | Alchemy-style SSAO, edge-preserving bilateral blur, 2D sprite sheets, depth-occluded billboard additive particles |
 | 12 | `tutorial-12-imgui-editor` | [12-imgui-editor.md](12-imgui-editor.md) | Dear ImGui v1.91.5 `F1` editor overlay, filterable hierarchy, reflection inspector, renderer controls, input capture gating |
-| 13 | `tutorial-13-sample-games` (`main`) | [13-sample-games.md](13-sample-games.md) | `ISampleGame`, `SampleHost`, Gravity Arena, 3D Deferred Breakout, 3D Raycast Gallery, 29-test suite, CI workflow |
+| 13 | `tutorial-13-sample-games` | [13-sample-games.md](13-sample-games.md) | `ISampleGame`, `SampleHost`, Gravity Arena, 3D Deferred Breakout, 3D Raycast Gallery, 29-test suite, CI workflow |
+
+## Part III — Advanced Reflection & Scripting (Lessons 14–16)
+
+Part III upgrades runtime reflection into a full metadata, method, enum, and factory system, then layers **two embedded scripting backends** (Lua 5.4 and Python 3) plus playable scripted sample games on top of the exact same `TypeRegistry` contract.
+
+| Lesson | Branch | Guide | What You Build |
+| :-: | :--- | :--- | :--- |
+| 14 | `tutorial-14-advanced-reflection` | [14-advanced-reflection.md](14-advanced-reflection.md) | `TypeRegistry` v2 (methods, enums, properties, attributes, factories), reflection-driven XML world serialization, Inspector Add/Remove Component |
 
 ## How to Follow Along
 
