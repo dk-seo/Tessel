@@ -247,8 +247,57 @@ add_executable(Tessel src/main.cpp)
 target_link_libraries(Tessel PRIVATE tessel_samples tessel_warnings)
 
 # ---------------------------------------------------------------------------
-# Unit & Sample Integration Tests (100% asset-free)
+# Unit & Sample Integration Tests (modular TDD suites mirroring src/)
 # ---------------------------------------------------------------------------
-add_executable(tessel_tests tests/test_main.cpp)
+add_executable(tessel_tests
+    tests/test_main.cpp
+    tests/core/clock.cpp
+    tests/core/memory.cpp
+    tests/core/string_id.cpp
+    tests/core/handle.cpp
+    tests/core/event_bus.cpp
+    tests/core/job_system.cpp
+    tests/core/profiler.cpp
+    tests/core/system_manager.cpp
+    tests/core/ecs.cpp
+    tests/core/reflection.cpp
+    tests/core/xml_loader.cpp
+    tests/core/state_machine.cpp
+    tests/core/collision.cpp
+    tests/core/audio.cpp
+    tests/platform/input.cpp
+    tests/platform/mesh.cpp
+    tests/render/camera.cpp
+    tests/render/material.cpp
+    tests/samples/arena_dodger.cpp
+    tests/samples/brick_breaker.cpp
+    tests/samples/ray_pick_shooter.cpp
+)
+target_include_directories(tessel_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
 target_link_libraries(tessel_tests PRIVATE tessel_samples tessel_warnings)
-add_test(NAME tessel_tests COMMAND tessel_tests)
+
+foreach(TESSEL_TEST_SUITE
+    core.clock
+    core.memory
+    core.string_id
+    core.handle
+    core.event_bus
+    core.job_system
+    core.profiler
+    core.system_manager
+    core.ecs
+    core.reflection
+    core.xml
+    core.state
+    core.collision
+    core.audio
+    platform.input
+    platform.mesh
+    render.camera
+    render.material
+    samples.arena
+    samples.breakout
+    samples.gallery
+)
+    add_test(NAME tessel_tests.${TESSEL_TEST_SUITE} COMMAND tessel_tests --suite ${TESSEL_TEST_SUITE})
+endforeach()
