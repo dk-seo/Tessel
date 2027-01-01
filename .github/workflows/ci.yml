@@ -1,0 +1,65 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+      - 'tutorial-*'
+      - 'ci/*'
+  pull_request:
+    branches:
+      - main
+      - 'tutorial-*'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # Runs on ubuntu-latest (1x free-tier minute multiplier on private repos).
+  # If this repository is later made public, consider adding macos-latest as a matrix leg.
+  build-and-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Install X11 and OpenGL dev packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libgl1-mesa-dev \
+            libx11-dev \
+            libxrandr-dev \
+            libxinerama-dev \
+            libxcursor-dev \
+            libxi-dev
+
+      - name: Cache FetchContent dependencies
+        id: deps-cache
+        uses: actions/cache@v6
+        with:
+          path: build/_deps
+          key: tessel-deps-${{ runner.os }}-${{ hashFiles('CMakeLists.txt') }}
+          restore-keys: |
+            tessel-deps-${{ runner.os }}-
+
+      - name: Configure CMake
+        run: |
+          EXTRA_ARGS=""
+          if [ "${{ steps.deps-cache.outputs.cache-hit }}" = "true" ]; then
+            EXTRA_ARGS="-DFETCHCONTENT_UPDATES_DISCONNECTED=ON"
+          fi
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DGLFW_BUILD_WAYLAND=OFF $EXTRA_ARGS
+
+      - name: Build
+        run: cmake --build build -j "$(nproc)"
+
+      - name: Run CTest
+        run: ctest --test-dir build --output-on-failure -V
