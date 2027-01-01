@@ -19,6 +19,6 @@ int main() {
     tessel::MaterialLibrary lib;
     lib.add({"TestGold", {1.0f, 0.8f, 0.2f}, {1.0f, 0.9f, 0.5f}, 128.0f, "white"});
     EXPECT_TRUE(lib.get("testgold") != nullptr); // case-insensitive lookup
-    if (g_failures == 0) std::cout << "All Lesson 10 tests passed!\n";
+    if (g_failures == 0) std::cout << "All Lesson 11 tests passed!\n";
     return g_failures == 0 ? 0 : 1;
 }
