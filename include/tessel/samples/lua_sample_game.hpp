@@ -1,0 +1,36 @@
+#pragma once
+
+#include "tessel/core/event_bus.hpp"
+#include "tessel/samples/sample_game.hpp"
+
+#include <string>
+
+namespace tessel {
+
+class LuaSampleGame : public ISampleGame {
+public:
+    std::string id() const override { return "lua"; }
+    std::string name() const override { return "Lua Orbital Collector (Scripted)"; }
+    std::string description() const override {
+        return "Sample game written in Lua 5.4 via TypeRegistry v2 & ScriptComponent.";
+    }
+    std::string controls_hint() const override {
+        return "WASD/Arrows: Move  |  Space: Dash  |  F10: Hot-Reload Lua Scripts";
+    }
+
+    void on_enter(SampleContext& ctx) override;
+    void on_update(f32 dt) override;
+    void on_draw_hud() override;
+    void on_exit() override;
+    void reset_camera() override;
+
+    i32 score() const;
+    i32 lives() const;
+    i32 streak() const;
+
+private:
+    SampleContext* ctx_ = nullptr;
+    EventBus::Subscription score_sub_;
+};
+
+} // namespace tessel

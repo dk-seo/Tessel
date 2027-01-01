@@ -311,7 +311,7 @@ void EditorUI::draw(World& world,
         }
         ImGui::Separator();
         ImGui::TextDisabled("%s", sample_info.controls_hint.c_str());
-        ImGui::TextDisabled("1-3: Switch Game | R: Restart | F1: Editor | F6-F8: Debug | F9: Shaders");
+        ImGui::TextDisabled("1-5: Switch Game | R: Restart | F1: Editor | F6-F8: Debug | F9: Shaders | F10: Scripts");
     }
     ImGui::End();
 
@@ -341,6 +341,9 @@ void EditorUI::draw(World& world,
         if (ImGui::BeginMenu("Engine")) {
             if (ImGui::MenuItem("Reload Shaders", "F9") && callbacks.on_reload_shaders) {
                 callbacks.on_reload_shaders();
+            }
+            if (callbacks.on_reload_scripts && ImGui::MenuItem("Reload Scripts", "F10")) {
+                callbacks.on_reload_scripts();
             }
             ImGui::EndMenu();
         }

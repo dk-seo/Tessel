@@ -67,6 +67,7 @@ Part III upgrades runtime reflection into a full metadata, method, enum, and fac
 | Lesson | Branch | Guide | What You Build |
 | :-: | :--- | :--- | :--- |
 | 14 | `tutorial-14-advanced-reflection` | [14-advanced-reflection.md](14-advanced-reflection.md) | `TypeRegistry` v2 (methods, enums, properties, attributes, factories), reflection-driven XML world serialization, Inspector Add/Remove Component |
+| 15 | `tutorial-15-lua-scripting` | [15-lua-scripting.md](15-lua-scripting.md) | `tessel_script` runtime (`IScriptBackend`, `ScriptManager`, `ScriptComponent`), embedded Lua 5.4.7 via C API, automatic reflection metatable, `scripts/lua/` Orbital Collector sample game |
 
 ## How to Follow Along
 

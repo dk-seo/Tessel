@@ -3,7 +3,10 @@
 #include "tessel/engine/components.hpp"
 #include "tessel/samples/arena_dodger.hpp"
 #include "tessel/samples/brick_breaker.hpp"
+#include "tessel/samples/lua_sample_game.hpp"
 #include "tessel/samples/ray_pick_shooter.hpp"
+#include "tessel/script/lua_backend.hpp"
+#include "tessel/script/script_component.hpp"
 
 #include <GLFW/glfw3.h>
 
@@ -13,6 +16,8 @@ std::size_t SampleHost::find_sample_index(const std::string& selector) const {
     if (selector == "1") return 0;
     if (selector == "2" && samples_.size() > 1) return 1;
     if (selector == "3" && samples_.size() > 2) return 2;
+    if (selector == "4" && samples_.size() > 3) return 3;
+    if (selector == "5" && samples_.size() > 4) return 4;
 
     const std::string key = to_lower(selector);
     for (std::size_t i = 0; i < samples_.size(); ++i) {
@@ -26,6 +31,7 @@ std::size_t SampleHost::find_sample_index(const std::string& selector) const {
 bool SampleHost::init(const HostOptions& options) {
     options_ = options;
     register_engine_components();
+    register_script_components();
 
     WindowConfig wcfg;
     wcfg.width = 1280;
@@ -63,10 +69,29 @@ bool SampleHost::init(const HostOptions& options) {
     comp_ctx_.set(&renderer_);
     comp_ctx_.set(&assets_);
     comp_ctx_.set(&world_);
+    comp_ctx_.set(&script_manager_);
+
+    script_manager_.register_backend(std::make_unique<LuaBackend>());
+    ScriptHostContext sctx;
+    sctx.world = &world_;
+    sctx.events = &event_bus_;
+    sctx.input = &input_;
+    sctx.renderer = &renderer_;
+    sctx.assets = &assets_;
+    sctx.comp_ctx = &comp_ctx_;
+    sctx.state = &script_state_;
+    sctx.scripts = &script_manager_;
+    sctx.ui_captures_keyboard = &ctx_.ui_captures_keyboard;
+    sctx.ui_captures_mouse = &ctx_.ui_captures_mouse;
+    script_manager_.init_all(sctx);
+
+    ctx_.script_manager = &script_manager_;
+    ctx_.script_state = &script_state_;
 
     samples_.push_back(std::make_unique<ArenaDodgerSample>());
     samples_.push_back(std::make_unique<BrickBreakerSample>());
     samples_.push_back(std::make_unique<RayPickShooterSample>());
+    samples_.push_back(std::make_unique<LuaSampleGame>());
 
     active_index_ = find_sample_index(options_.initial_sample);
     if (!options_.headless_smoke) {
@@ -111,6 +136,9 @@ void SampleHost::handle_shortcuts() {
     }
     if (input_.consume_key_trigger(GLFW_KEY_F9)) {
         renderer_.reload_shaders();
+    }
+    if (input_.consume_key_trigger(GLFW_KEY_F10)) {
+        script_manager_.reload_all_files();
     }
     if (input_.consume_key_trigger(GLFW_KEY_R)) {
         restart_sample();
@@ -162,6 +190,7 @@ int SampleHost::run() {
     cb.on_select_sample = [this](std::size_t idx) { switch_sample(idx); };
     cb.on_restart_sample = [this]() { restart_sample(); };
     cb.on_reload_shaders = [this]() { renderer_.reload_shaders(); };
+    cb.on_reload_scripts = [this]() { script_manager_.reload_all_files(); };
     cb.on_reset_camera = [this]() { samples_[active_index_]->reset_camera(); };
     cb.on_draw_game_hud = [this]() { samples_[active_index_]->on_draw_hud(); };
 
@@ -216,6 +245,7 @@ void SampleHost::shutdown() {
     }
     editor_ui_.shutdown();
     world_.clear();
+    script_manager_.shutdown_all();
     renderer_.shutdown();
     assets_.shutdown();
     window_.shutdown();

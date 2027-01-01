@@ -70,7 +70,14 @@ FetchContent_Declare(
     GIT_SHALLOW TRUE
 )
 
-FetchContent_MakeAvailable(glfw glm tinyxml2 imgui ufbx stb miniaudio)
+FetchContent_Declare(
+    lua
+    GIT_REPOSITORY https://github.com/lua/lua.git
+    GIT_TAG v5.4.7
+    GIT_SHALLOW TRUE
+)
+
+FetchContent_MakeAvailable(glfw glm tinyxml2 imgui ufbx stb miniaudio lua)
 
 # ---------------------------------------------------------------------------
 # Helper targets for non-CMake dependencies
@@ -82,6 +89,21 @@ if(NOT TARGET ufbx)
         target_compile_options(ufbx PRIVATE /W0)
     else()
         target_compile_options(ufbx PRIVATE -w)
+    endif()
+endif()
+
+if(NOT TARGET lua_core)
+    file(GLOB TESSEL_LUA_SOURCES "${lua_SOURCE_DIR}/*.c")
+    list(FILTER TESSEL_LUA_SOURCES EXCLUDE REGEX "/(lua|luac|onelua|ltests)\\.c$")
+    add_library(lua_core STATIC ${TESSEL_LUA_SOURCES})
+    target_include_directories(lua_core PUBLIC ${lua_SOURCE_DIR})
+    if(UNIX)
+        target_compile_definitions(lua_core PUBLIC LUA_USE_POSIX)
+    endif()
+    if(MSVC)
+        target_compile_options(lua_core PRIVATE /W0)
+    else()
+        target_compile_options(lua_core PRIVATE -w)
     endif()
 endif()
 
@@ -124,6 +146,7 @@ elseif(UNIX)
 endif()
 
 set(TESSEL_DEFAULT_SHADERS_DIR "${CMAKE_CURRENT_SOURCE_DIR}/shaders")
+set(TESSEL_DEFAULT_SCRIPTS_DIR "${CMAKE_CURRENT_SOURCE_DIR}/scripts")
 
 # ---------------------------------------------------------------------------
 # Common interface settings
@@ -228,16 +251,32 @@ target_link_libraries(tessel_engine PUBLIC tessel_render)
 target_link_libraries(tessel_engine PRIVATE tessel_warnings)
 
 # ---------------------------------------------------------------------------
-# tessel_samples (3 self-contained procedural sample games + host)
+# tessel_script (language-agnostic scripting runtime + Lua 5.4 backend)
+# ---------------------------------------------------------------------------
+add_library(tessel_script STATIC
+    src/script/script_manager.cpp
+    src/script/script_component.cpp
+    src/script/lua_backend.cpp
+)
+target_include_directories(tessel_script PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
+target_link_libraries(tessel_script PUBLIC tessel_engine)
+target_link_libraries(tessel_script PRIVATE lua_core tessel_warnings)
+target_compile_definitions(tessel_script PUBLIC
+    TESSEL_DEFAULT_SCRIPTS_DIR="${TESSEL_DEFAULT_SCRIPTS_DIR}"
+)
+
+# ---------------------------------------------------------------------------
+# tessel_samples (procedural sample games + host)
 # ---------------------------------------------------------------------------
 add_library(tessel_samples STATIC
     samples/arena_dodger.cpp
     samples/brick_breaker.cpp
     samples/ray_pick_shooter.cpp
+    samples/lua_sample_game.cpp
     samples/sample_host.cpp
 )
 target_include_directories(tessel_samples PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
-target_link_libraries(tessel_samples PUBLIC tessel_engine tessel_editor)
+target_link_libraries(tessel_samples PUBLIC tessel_script tessel_editor)
 target_link_libraries(tessel_samples PRIVATE tessel_warnings)
 
 # ---------------------------------------------------------------------------
@@ -270,9 +309,12 @@ add_executable(tessel_tests
     tests/render/camera.cpp
     tests/render/material.cpp
     tests/engine/components.cpp
+    tests/script/script_manager.cpp
+    tests/script/lua_backend.cpp
     tests/samples/arena_dodger.cpp
     tests/samples/brick_breaker.cpp
     tests/samples/ray_pick_shooter.cpp
+    tests/samples/lua_sample_game.cpp
 )
 target_include_directories(tessel_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
 target_link_libraries(tessel_tests PRIVATE tessel_samples tessel_warnings)
@@ -297,9 +339,12 @@ foreach(TESSEL_TEST_SUITE
     render.camera
     render.material
     engine.components
+    script.manager
+    script.lua
     samples.arena
     samples.breakout
     samples.gallery
+    samples.lua
 )
     add_test(NAME tessel_tests.${TESSEL_TEST_SUITE} COMMAND tessel_tests --suite ${TESSEL_TEST_SUITE})
 endforeach()
