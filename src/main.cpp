@@ -1,42 +1,36 @@
-#include "tessel/core/event_bus.hpp"
-#include "tessel/core/job_system.hpp"
-#include "tessel/core/profiler.hpp"
-#include "tessel/core/system_manager.hpp"
+#include "tessel/core/ecs.hpp"
 #include "tessel/core/types.hpp"
 
-#include <atomic>
 #include <iostream>
 
-struct LogSystem : tessel::ISystem {
-    std::string name() const override { return "LogSystem"; }
-    void init() override { tessel::log_msg(tessel::LogLevel::Info, "  init LogSystem"); }
-    void shutdown() override { tessel::log_msg(tessel::LogLevel::Info, "  shutdown LogSystem"); }
+struct PosComp : tessel::Component {
+    tessel::Vec3 value{0.0f};
+    explicit PosComp(tessel::Vec3 p) : value(p) {}
+    std::string type_name() const override { return "PosComp"; }
 };
 
-struct RenderStub : tessel::ISystem {
-    std::string name() const override { return "RenderStub"; }
-    void init() override { tessel::log_msg(tessel::LogLevel::Info, "  init RenderStub"); }
-    void shutdown() override { tessel::log_msg(tessel::LogLevel::Info, "  shutdown RenderStub"); }
+struct VelComp : tessel::Component {
+    tessel::Vec3 value{0.0f};
+    explicit VelComp(tessel::Vec3 v) : value(v) {}
+    std::string type_name() const override { return "VelComp"; }
 };
 
 int main() {
-    tessel::log_msg(tessel::LogLevel::Info, "Lesson 03: EventBus, JobSystem, Profiler, & SystemManager");
-    tessel::SystemManager sm;
-    sm.add_system<LogSystem>();
-    sm.add_system<RenderStub>();
-    sm.add_dependency<RenderStub, LogSystem>();
-    sm.init_all();
+    tessel::log_msg(tessel::LogLevel::Info, "Lesson 04: Components, ECS Queries, & Prefabs");
+    tessel::World world;
+    tessel::PrefabRegistry prefabs;
+    prefabs.register_prefab("Drone", [](tessel::Entity& e) {
+        e.add_component<PosComp>(tessel::Vec3{0.0f, 1.0f, 0.0f});
+        e.add_component<VelComp>(tessel::Vec3{2.0f, 0.0f, 0.0f});
+    });
 
-    {
-        TESSEL_PROFILE_SCOPE("ParallelSum");
-        tessel::JobSystem jobs(4);
-        std::atomic<int> total{0};
-        jobs.parallel_for(1000, [&](std::size_t i) { total.fetch_add(static_cast<int>(i), std::memory_order_relaxed); });
-        std::cout << "  parallel sum(0..999) = " << total.load() << '\n';
-    }
-    if (const auto e = tessel::Profiler::instance().find("ParallelSum")) {
-        std::cout << "  ParallelSum took " << e->last_ms << " ms\n";
-    }
-    sm.shutdown_all();
+    prefabs.instantiate(world, "Drone", "Drone_A", "Agent");
+    prefabs.instantiate(world, "Drone", "Drone_B", "Agent");
+    world.init_all();
+    world.each<PosComp, VelComp>([](tessel::Entity& e, PosComp& p, VelComp& v) {
+        p.value += v.value * 0.5f;
+        std::cout << "  " << e.name() << " x=" << p.value.x << '\n';
+    });
+    world.clear();
     return 0;
 }
