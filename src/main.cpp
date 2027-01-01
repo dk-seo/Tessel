@@ -19,7 +19,7 @@ int main(int argc, char** argv) {
     tessel::register_engine_components();
 
     tessel::Window window;
-    if (!window.init({1280, 720, "Tessel Lesson 09 — Deferred Lighting & SkyDome (F6)", !headless, !headless, false})) return 1;
+    if (!window.init({1280, 720, "Tessel Lesson 10 — Exponential Shadow Maps (F6/F7/F8)", !headless, !headless, false})) return 1;
     tessel::EventBus bus;
     tessel::Input input;
     input.attach(window, &bus);
@@ -68,6 +68,14 @@ int main(int argc, char** argv) {
             auto& s = renderer.settings();
             s.debug_view = (s.debug_view == tessel::DebugView::GBuffers) ? tessel::DebugView::Final : tessel::DebugView::GBuffers;
         }
+        if (input.consume_key_trigger(GLFW_KEY_F7)) {
+            auto& s = renderer.settings();
+            s.debug_view = (s.debug_view == tessel::DebugView::ShadowMap) ? tessel::DebugView::Final : tessel::DebugView::ShadowMap;
+        }
+        if (input.consume_key_trigger(GLFW_KEY_F8)) {
+            auto& s = renderer.settings();
+            s.debug_view = (s.debug_view == tessel::DebugView::BlurredShadow) ? tessel::DebugView::Final : tessel::DebugView::BlurredShadow;
+        }
         if (input.consume_key_trigger(GLFW_KEY_F9)) renderer.reload_shaders();
         debug_cam.update(camera, input, dt, !headless);
 
@@ -79,7 +87,7 @@ int main(int argc, char** argv) {
         ++frames;
     }
 
-    const bool ok = tessel::check_gl_errors("lesson09");
+    const bool ok = tessel::check_gl_errors("lesson10");
     world.clear();
     renderer.shutdown();
     assets.shutdown();

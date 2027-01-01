@@ -13,7 +13,9 @@ namespace tessel {
 
 enum class DebugView {
     Final = 0,
-    GBuffers = 1
+    GBuffers = 1,
+    ShadowMap = 2,
+    BlurredShadow = 3
 };
 
 struct MeshDrawCmd {
@@ -35,8 +37,10 @@ struct PointLight {
 
 struct RenderSettings {
     DebugView debug_view = DebugView::Final;
+    bool shadows_enabled = true;
     bool ibl_enabled = true;
     bool skydome_enabled = true;
+    f32 esm_exponent = 40.0f;
     f32 exposure = 0.25f;
     Vec4 ambient{0.6f, 0.65f, 0.78f, 1.0f};
     DirectionalLight sun;
@@ -60,19 +64,27 @@ public:
 private:
     bool load_all_shaders();
     void pass_geometry(const Camera& camera, AssetManager& assets);
-    void pass_lighting(const Camera& camera, AssetManager& assets);
+    void pass_shadow(Mat4& out_light_view, Mat4& out_light_proj, f32& out_near, f32& out_far);
+    void pass_lighting(const Camera& camera, AssetManager& assets,
+                       const Mat4& light_view, const Mat4& light_proj, f32 s_near, f32 s_far);
     void pass_skydome(const Camera& camera, AssetManager& assets);
     void pass_final_blit();
 
     i32 width_ = 1280;
     i32 height_ = 720;
+    i32 shadow_size_ = 1024;
     std::string shaders_dir_;
     GLuint empty_vao_ = 0;
 
     Framebuffer gbuffer_;
+    Framebuffer shadow_fbo_;
+    Framebuffer shadow_temp_fbo_;
+    Framebuffer shadow_blur_fbo_;
     Framebuffer scene_fbo_;
 
     Shader geometry_shader_;
+    Shader esm_depth_shader_;
+    Shader gaussian_blur_shader_;
     Shader ambient_ibl_shader_;
     Shader deferred_light_shader_;
     Shader skydome_shader_;
