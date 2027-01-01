@@ -1,7 +1,11 @@
-#include "tessel/core/ecs.hpp"
+#include "tessel/core/reflection.hpp"
+#include "tessel/core/state_machine.hpp"
 #include "tessel/core/types.hpp"
+#include "tessel/core/xml_loader.hpp"
 
 #include <cmath>
+#include <cstdio>
+#include <filesystem>
 #include <iostream>
 #include <string>
 #include <vector>
@@ -21,94 +25,97 @@ void run_test(const char* name, void (*fn)()) {
     std::cout << (g_test_failures == 0 ? "[PASS] " : "[FAIL] ") << name << '\n';
 }
 
-void test_ecs_component_lifecycle_and_removal() {
-    static int shutdowns = 0;
-    shutdowns = 0;
-    struct MarkerComp : tessel::Component {
-        int val = 0;
-        explicit MarkerComp(int v) : val(v) {}
-        std::string type_name() const override { return "MarkerComp"; }
-        void on_shutdown() override { ++shutdowns; }
-    };
-    tessel::World world;
-    auto* e = world.create_entity("Actor");
-    EXPECT_TRUE(!e->has_component<MarkerComp>());
-    e->add_component<MarkerComp>(10);
-    EXPECT_TRUE(e->has_component<MarkerComp>());
-    auto* c2 = e->add_component<MarkerComp>(20);
-    EXPECT_EQ(shutdowns, 1);
-    EXPECT_EQ(c2->val, 20);
-    EXPECT_EQ(e->components().size(), 1u);
-    EXPECT_TRUE(e->remove_component<MarkerComp>());
-    EXPECT_EQ(shutdowns, 2);
-    EXPECT_TRUE(!e->has_component<MarkerComp>());
+void test_reflection() {
+    struct Dummy { tessel::Vec3 pos{0.0f}; };
+    auto& reg = tessel::TypeRegistry::instance().register_type("Dummy");
+    reg.fields.push_back(tessel::TypeRegistry::make_field("pos", &Dummy::pos));
+    auto* info = tessel::TypeRegistry::instance().find_type("Dummy");
+    EXPECT_TRUE(info != nullptr);
+    Dummy d;
+    info->fields[0].setter(&d, tessel::Vec3{3.0f, 4.0f, 5.0f});
+    EXPECT_EQ(std::get<tessel::Vec3>(info->fields[0].getter(&d)), (tessel::Vec3{3.0f, 4.0f, 5.0f}));
 }
 
-void test_ecs_spawn_during_update() {
-    static std::vector<std::string> shutdown_order;
-    shutdown_order.clear();
-    struct Spawner : tessel::Component {
-        tessel::World* world;
-        bool spawned = false;
-        explicit Spawner(tessel::World* w) : world(w) {}
-        std::string type_name() const override { return "Spawner"; }
-        void on_update(tessel::f32) override {
-            if (!spawned) {
-                spawned = true;
-                for (int i = 0; i < 20; ++i) world->create_entity("Child_" + std::to_string(i), "Child");
-            }
-        }
-        void on_shutdown() override { shutdown_order.push_back("Spawner"); }
-    };
-    struct CompB : tessel::Component {
-        std::string type_name() const override { return "CompB"; }
-        void on_shutdown() override { shutdown_order.push_back("CompB"); }
-    };
-    tessel::World world;
-    auto* e = world.create_entity("Root");
-    e->add_component<Spawner>(&world);
-    e->add_component<CompB>();
-    world.init_all();
-    world.update_all(1.0f / 60.0f);
-    EXPECT_EQ(world.entities().size(), 21u);
-    world.clear();
-    EXPECT_EQ(shutdown_order[0], "CompB");
-    EXPECT_EQ(shutdown_order[1], "Spawner");
+void test_xml_roundtrip() {
+    const std::string tmp_path = (std::filesystem::temp_directory_path() / "tessel_lesson05.xml").string();
+    tessel::SceneData out;
+    tessel::EntityData ed;
+    ed.name = "TestEntity";
+    tessel::ComponentData custom;
+    custom.type = "Custom";
+    custom.params["mMesh"] = std::string("Cube");
+    custom.params["Speed"] = 3.25f;
+    ed.components.push_back(custom);
+    out.entities.push_back(ed);
+    EXPECT_TRUE(tessel::xml_loader::save_scene_xml(tmp_path, out));
+    const auto in = tessel::xml_loader::load_scene_xml(tmp_path);
+    std::remove(tmp_path.c_str());
+    EXPECT_EQ(in.entities.size(), 1u);
+    EXPECT_EQ(in.entities[0].components[0].get_string("mMesh"), "Cube");
 }
 
-void test_ecs_queries_and_prefabs() {
-    struct PosComp : tessel::Component {
-        tessel::f32 x = 0.0f;
-        explicit PosComp(tessel::f32 px) : x(px) {}
-        std::string type_name() const override { return "PosComp"; }
+void test_state_stack_lifecycle_and_transparency() {
+    static std::vector<std::string> log;
+    log.clear();
+    struct LoggedState : tessel::IGameState {
+        std::string label;
+        bool td = false;
+        LoggedState(std::string l, bool trans_draw = false) : label(std::move(l)), td(trans_draw) {}
+        std::string name() const override { return label; }
+        void on_enter() override { log.push_back("enter:" + label); }
+        void on_exit() override { log.push_back("exit:" + label); }
+        void on_pause() override { log.push_back("pause:" + label); }
+        void on_resume() override { log.push_back("resume:" + label); }
+        void on_update(tessel::f32) override { log.push_back("update:" + label); }
+        void on_draw(tessel::f32) override { log.push_back("draw:" + label); }
+        bool transparent_draw() const override { return td; }
     };
-    struct VelComp : tessel::Component {
-        tessel::f32 vx = 0.0f;
-        explicit VelComp(tessel::f32 v) : vx(v) {}
-        std::string type_name() const override { return "VelComp"; }
+    tessel::StateStack stack;
+    stack.push<LoggedState>("Menu");
+    stack.push<LoggedState>("Overlay", true);
+    stack.apply_pending();
+    EXPECT_EQ(log[1], "pause:Menu");
+    log.clear();
+    stack.update(1.0f / 60.0f);
+    stack.draw(1.0f / 60.0f);
+    EXPECT_EQ(log.size(), 3u);
+    EXPECT_EQ(log[1], "draw:Menu");
+    EXPECT_EQ(log[2], "draw:Overlay");
+    log.clear();
+    stack.replace<LoggedState>("Game");
+    stack.apply_pending();
+    EXPECT_EQ(log.size(), 2u);
+    EXPECT_EQ(log[0], "exit:Overlay");
+    EXPECT_EQ(log[1], "enter:Game");
+}
+
+void test_state_stack_deferred_self_transition() {
+    struct SelfPop : tessel::IGameState {
+        tessel::StateStack* s;
+        explicit SelfPop(tessel::StateStack* st) : s(st) {}
+        std::string name() const override { return "SelfPop"; }
+        void on_update(tessel::f32) override { s->pop(); }
     };
-    tessel::World world;
-    tessel::PrefabRegistry prefabs;
-    prefabs.register_prefab("Mover", [](tessel::Entity& e) {
-        e.add_component<PosComp>(1.0f);
-        e.add_component<VelComp>(2.0f);
-    });
-    EXPECT_TRUE(prefabs.has_prefab("Mover"));
-    EXPECT_EQ(prefabs.instantiate(world, "Missing"), nullptr);
-    auto* m1 = prefabs.instantiate(world, "Mover", "M1", "Dynamic");
-    auto* m2 = prefabs.instantiate(world, "Mover", "M2", "Dynamic");
-    m2->set_active(false);
-    int visited = 0;
-    world.each<PosComp, VelComp>([&](tessel::Entity&, PosComp& p, VelComp& v) { p.x += v.vx; ++visited; });
-    EXPECT_EQ(visited, 1);
-    EXPECT_TRUE(std::abs(m1->get_component<PosComp>()->x - 3.0f) < 1e-4f);
+    struct Boot : tessel::IGameState {
+        tessel::StateStack* s;
+        explicit Boot(tessel::StateStack* st) : s(st) {}
+        std::string name() const override { return "Boot"; }
+        void on_update(tessel::f32) override { s->replace<SelfPop>(s); }
+    };
+    tessel::StateStack stack;
+    stack.push<Boot>(&stack);
+    stack.update(1.0f / 60.0f);
+    EXPECT_EQ(stack.top()->name(), "SelfPop");
+    stack.update(1.0f / 60.0f);
+    EXPECT_TRUE(stack.empty());
 }
 } // namespace
 
 int main() {
-    run_test("ecs_component_lifecycle_and_removal", test_ecs_component_lifecycle_and_removal);
-    run_test("ecs_spawn_during_update", test_ecs_spawn_during_update);
-    run_test("ecs_queries_and_prefabs", test_ecs_queries_and_prefabs);
-    if (g_failures == 0) { std::cout << "Lesson 04 tests passed!\n"; return 0; }
+    run_test("reflection", test_reflection);
+    run_test("xml_roundtrip", test_xml_roundtrip);
+    run_test("state_stack_lifecycle_and_transparency", test_state_stack_lifecycle_and_transparency);
+    run_test("state_stack_deferred_self_transition", test_state_stack_deferred_self_transition);
+    if (g_failures == 0) { std::cout << "Lesson 05 tests passed!\n"; return 0; }
     return 1;
 }
