@@ -7,15 +7,48 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 enable_testing()
+
 include(FetchContent)
 
+set(GLFW_BUILD_DOCS OFF CACHE BOOL "" FORCE)
+set(GLFW_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+set(GLFW_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+set(GLFW_INSTALL OFF CACHE BOOL "" FORCE)
+FetchContent_Declare(glfw GIT_REPOSITORY https://github.com/glfw/glfw.git GIT_TAG 3.4 GIT_SHALLOW TRUE FIND_PACKAGE_ARGS 3.3)
 FetchContent_Declare(glm GIT_REPOSITORY https://github.com/g-truc/glm.git GIT_TAG 1.0.1 GIT_SHALLOW TRUE FIND_PACKAGE_ARGS)
 set(tinyxml2_BUILD_TESTING OFF CACHE BOOL "" FORCE)
 FetchContent_Declare(tinyxml2 GIT_REPOSITORY https://github.com/leethomason/tinyxml2.git GIT_TAG 10.0.0 GIT_SHALLOW TRUE FIND_PACKAGE_ARGS)
+FetchContent_Declare(ufbx GIT_REPOSITORY https://github.com/ufbx/ufbx.git GIT_TAG v0.16.0 GIT_SHALLOW TRUE)
 FetchContent_Declare(stb GIT_REPOSITORY https://github.com/nothings/stb.git GIT_TAG master GIT_SHALLOW TRUE)
 FetchContent_Declare(miniaudio GIT_REPOSITORY https://github.com/mackron/miniaudio.git GIT_TAG 0.11.21 GIT_SHALLOW TRUE)
-FetchContent_MakeAvailable(glm tinyxml2 stb miniaudio)
+FetchContent_MakeAvailable(glfw glm tinyxml2 ufbx stb miniaudio)
+
+if(NOT TARGET ufbx)
+    add_library(ufbx STATIC ${ufbx_SOURCE_DIR}/ufbx.c)
+    target_include_directories(ufbx PUBLIC ${ufbx_SOURCE_DIR})
+    if(MSVC)
+        target_compile_options(ufbx PRIVATE /W0)
+    else()
+        target_compile_options(ufbx PRIVATE -w)
+    endif()
+endif()
+
+find_package(OpenGL REQUIRED)
 find_package(Threads REQUIRED)
+
+set(TESSEL_PLATFORM_LIBS OpenGL::GL Threads::Threads)
+set(TESSEL_PLATFORM_DEFS "")
+if(APPLE)
+    list(APPEND TESSEL_PLATFORM_LIBS
+        "-framework Cocoa" "-framework IOKit" "-framework CoreVideo"
+        "-framework CoreAudio" "-framework AudioToolbox" "-framework CoreFoundation"
+    )
+    list(APPEND TESSEL_PLATFORM_DEFS GL_SILENCE_DEPRECATION)
+elseif(UNIX)
+    list(APPEND TESSEL_PLATFORM_LIBS ${CMAKE_DL_LIBS} m)
+endif()
+
+set(TESSEL_DEFAULT_SHADERS_DIR "${CMAKE_CURRENT_SOURCE_DIR}/shaders")
 
 add_library(tessel_warnings INTERFACE)
 if(MSVC)
@@ -46,19 +79,36 @@ target_include_directories(tessel_core PUBLIC
 )
 target_link_libraries(tessel_core PUBLIC glm::glm tinyxml2::tinyxml2 Threads::Threads)
 target_link_libraries(tessel_core PRIVATE tessel_warnings)
+target_compile_definitions(tessel_core PUBLIC TESSEL_DEFAULT_SHADERS_DIR="${TESSEL_DEFAULT_SHADERS_DIR}")
 if(APPLE)
-    target_link_libraries(tessel_core PUBLIC
-        "-framework CoreAudio"
-        "-framework AudioToolbox"
-        "-framework CoreFoundation"
-    )
+    target_link_libraries(tessel_core PUBLIC "-framework CoreAudio" "-framework AudioToolbox" "-framework CoreFoundation")
 elseif(UNIX)
     target_link_libraries(tessel_core PUBLIC ${CMAKE_DL_LIBS} m)
 endif()
 
+add_library(tessel_platform STATIC
+    src/platform/gl_loader.cpp
+    src/platform/stb_image_impl.cpp
+    src/platform/window.cpp
+    src/platform/input.cpp
+    src/platform/shader.cpp
+    src/platform/texture.cpp
+    src/platform/framebuffer.cpp
+    src/platform/mesh.cpp
+)
+target_include_directories(tessel_platform PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include ${stb_SOURCE_DIR})
+target_link_libraries(tessel_platform PUBLIC tessel_core glfw ufbx ${TESSEL_PLATFORM_LIBS})
+target_link_libraries(tessel_platform PRIVATE tessel_warnings)
+target_compile_definitions(tessel_platform PUBLIC ${TESSEL_PLATFORM_DEFS})
+
+add_library(tessel_render STATIC src/render/camera.cpp)
+target_include_directories(tessel_render PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
+target_link_libraries(tessel_render PUBLIC tessel_platform)
+target_link_libraries(tessel_render PRIVATE tessel_warnings)
+
 add_executable(Tessel src/main.cpp)
-target_link_libraries(Tessel PRIVATE tessel_core tessel_warnings)
+target_link_libraries(Tessel PRIVATE tessel_render tessel_warnings)
 
 add_executable(tessel_tests tests/test_main.cpp)
-target_link_libraries(tessel_tests PRIVATE tessel_core tessel_warnings)
+target_link_libraries(tessel_tests PRIVATE tessel_render tessel_warnings)
 add_test(NAME tessel_tests COMMAND tessel_tests)
