@@ -6,6 +6,7 @@
 
 #include <functional>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace tessel {
@@ -27,6 +28,7 @@ struct EditorCallbacks {
     std::function<void()> on_restart_sample;
     std::function<void()> on_reload_shaders;
     std::function<void()> on_reload_scripts;
+    std::function<std::pair<bool, std::string>(int lang_idx, const std::string& code)> on_eval_script;
     std::function<void()> on_reset_camera;
     std::function<void()> on_draw_game_hud;
 };
@@ -60,6 +62,9 @@ private:
     bool visible_ = true;
     u32 selected_entity_id_ = 0;
     char filter_buf_[128]{};
+    int console_lang_ = 0; // 0 = Lua, 1 = Python
+    char console_input_[1024]{};
+    std::vector<std::string> console_log_;
 };
 
 } // namespace tessel

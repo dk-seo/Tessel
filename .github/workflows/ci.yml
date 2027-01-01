@@ -30,7 +30,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v7
 
-      - name: Install X11 and OpenGL dev packages
+      - name: Install X11, OpenGL, and Python dev packages
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
@@ -39,7 +39,8 @@ jobs:
             libxrandr-dev \
             libxinerama-dev \
             libxcursor-dev \
-            libxi-dev
+            libxi-dev \
+            python3-dev
 
       - name: Cache FetchContent dependencies
         id: deps-cache
@@ -56,7 +57,7 @@ jobs:
           if [ "${{ steps.deps-cache.outputs.cache-hit }}" = "true" ]; then
             EXTRA_ARGS="-DFETCHCONTENT_UPDATES_DISCONNECTED=ON"
           fi
-          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DGLFW_BUILD_WAYLAND=OFF $EXTRA_ARGS
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DGLFW_BUILD_WAYLAND=OFF -DTESSEL_REQUIRE_PYTHON=ON $EXTRA_ARGS
 
       - name: Build
         run: cmake --build build -j "$(nproc)"
