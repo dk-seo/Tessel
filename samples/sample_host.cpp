@@ -4,9 +4,13 @@
 #include "tessel/samples/arena_dodger.hpp"
 #include "tessel/samples/brick_breaker.hpp"
 #include "tessel/samples/lua_sample_game.hpp"
+#include "tessel/samples/python_sample_game.hpp"
 #include "tessel/samples/ray_pick_shooter.hpp"
 #include "tessel/script/lua_backend.hpp"
 #include "tessel/script/script_component.hpp"
+#ifdef TESSEL_HAS_PYTHON
+#include "tessel/script/python_backend.hpp"
+#endif
 
 #include <GLFW/glfw3.h>
 
@@ -72,6 +76,9 @@ bool SampleHost::init(const HostOptions& options) {
     comp_ctx_.set(&script_manager_);
 
     script_manager_.register_backend(std::make_unique<LuaBackend>());
+#ifdef TESSEL_HAS_PYTHON
+    script_manager_.register_backend(std::make_unique<PythonBackend>());
+#endif
     ScriptHostContext sctx;
     sctx.world = &world_;
     sctx.events = &event_bus_;
@@ -92,6 +99,7 @@ bool SampleHost::init(const HostOptions& options) {
     samples_.push_back(std::make_unique<BrickBreakerSample>());
     samples_.push_back(std::make_unique<RayPickShooterSample>());
     samples_.push_back(std::make_unique<LuaSampleGame>());
+    samples_.push_back(std::make_unique<PythonSampleGame>());
 
     active_index_ = find_sample_index(options_.initial_sample);
     if (!options_.headless_smoke) {
@@ -191,6 +199,12 @@ int SampleHost::run() {
     cb.on_restart_sample = [this]() { restart_sample(); };
     cb.on_reload_shaders = [this]() { renderer_.reload_shaders(); };
     cb.on_reload_scripts = [this]() { script_manager_.reload_all_files(); };
+    cb.on_eval_script = [this](int lang_idx, const std::string& code) -> std::pair<bool, std::string> {
+        const ScriptLanguage lang = (lang_idx == 1) ? ScriptLanguage::Python : ScriptLanguage::Lua;
+        std::string output;
+        const bool ok = script_manager_.eval(lang, code, &output);
+        return {ok, output};
+    };
     cb.on_reset_camera = [this]() { samples_[active_index_]->reset_camera(); };
     cb.on_draw_game_hud = [this]() { samples_[active_index_]->on_draw_hud(); };
 

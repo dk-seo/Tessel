@@ -79,6 +79,30 @@ FetchContent_Declare(
 
 FetchContent_MakeAvailable(glfw glm tinyxml2 imgui ufbx stb miniaudio lua)
 
+option(TESSEL_ENABLE_PYTHON "Enable embedded Python 3 scripting backend" ON)
+option(TESSEL_REQUIRE_PYTHON "Fail configure if Python 3 development headers are missing" OFF)
+
+set(TESSEL_HAS_PYTHON OFF)
+if(TESSEL_ENABLE_PYTHON)
+    find_package(Python3 COMPONENTS Interpreter Development.Embed)
+    if(Python3_FOUND)
+        set(PYBIND11_FINDPYTHON ON CACHE BOOL "" FORCE)
+        FetchContent_Declare(
+            pybind11
+            GIT_REPOSITORY https://github.com/pybind/pybind11.git
+            GIT_TAG v2.13.6
+            GIT_SHALLOW TRUE
+        )
+        FetchContent_MakeAvailable(pybind11)
+        set(TESSEL_HAS_PYTHON ON)
+        message(STATUS "Python 3 scripting enabled: ${Python3_VERSION} (${Python3_LIBRARIES})")
+    elseif(TESSEL_REQUIRE_PYTHON)
+        message(FATAL_ERROR "Python3 Development.Embed not found and TESSEL_REQUIRE_PYTHON=ON")
+    else()
+        message(STATUS "Python3 Development.Embed not found; building without Python backend.")
+    endif()
+endif()
+
 # ---------------------------------------------------------------------------
 # Helper targets for non-CMake dependencies
 # ---------------------------------------------------------------------------
@@ -251,7 +275,7 @@ target_link_libraries(tessel_engine PUBLIC tessel_render)
 target_link_libraries(tessel_engine PRIVATE tessel_warnings)
 
 # ---------------------------------------------------------------------------
-# tessel_script (language-agnostic scripting runtime + Lua 5.4 backend)
+# tessel_script (language-agnostic scripting runtime + Lua 5.4 + optional Python 3)
 # ---------------------------------------------------------------------------
 add_library(tessel_script STATIC
     src/script/script_manager.cpp
@@ -264,6 +288,18 @@ target_link_libraries(tessel_script PRIVATE lua_core tessel_warnings)
 target_compile_definitions(tessel_script PUBLIC
     TESSEL_DEFAULT_SCRIPTS_DIR="${TESSEL_DEFAULT_SCRIPTS_DIR}"
 )
+if(TESSEL_HAS_PYTHON)
+    target_sources(tessel_script PRIVATE src/script/python_backend.cpp)
+    target_link_libraries(tessel_script PRIVATE pybind11::embed)
+    target_compile_definitions(tessel_script PUBLIC TESSEL_HAS_PYTHON=1)
+    if(APPLE AND Python3_LIBRARY_DIRS)
+        list(GET Python3_LIBRARY_DIRS 0 TESSEL_PY_LIBDIR)
+        get_filename_component(TESSEL_PY_FW_ROOT "${TESSEL_PY_LIBDIR}" DIRECTORY)
+        get_filename_component(TESSEL_PY_FW_PARENT "${TESSEL_PY_FW_ROOT}" DIRECTORY)
+        get_filename_component(TESSEL_PY_FW_CONTAINER "${TESSEL_PY_FW_PARENT}" DIRECTORY)
+        set(TESSEL_PY_RPATHS "${TESSEL_PY_LIBDIR};${TESSEL_PY_FW_CONTAINER}")
+    endif()
+endif()
 
 # ---------------------------------------------------------------------------
 # tessel_samples (procedural sample games + host)
@@ -273,6 +309,7 @@ add_library(tessel_samples STATIC
     samples/brick_breaker.cpp
     samples/ray_pick_shooter.cpp
     samples/lua_sample_game.cpp
+    samples/python_sample_game.cpp
     samples/sample_host.cpp
 )
 target_include_directories(tessel_samples PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
@@ -284,6 +321,9 @@ target_link_libraries(tessel_samples PRIVATE tessel_warnings)
 # ---------------------------------------------------------------------------
 add_executable(Tessel src/main.cpp)
 target_link_libraries(Tessel PRIVATE tessel_samples tessel_warnings)
+if(TESSEL_PY_RPATHS)
+    set_target_properties(Tessel PROPERTIES BUILD_RPATH "${TESSEL_PY_RPATHS}")
+endif()
 
 # ---------------------------------------------------------------------------
 # Unit & Sample Integration Tests (modular TDD suites mirroring src/)
@@ -318,8 +358,11 @@ add_executable(tessel_tests
 )
 target_include_directories(tessel_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
 target_link_libraries(tessel_tests PRIVATE tessel_samples tessel_warnings)
+if(TESSEL_PY_RPATHS)
+    set_target_properties(tessel_tests PROPERTIES BUILD_RPATH "${TESSEL_PY_RPATHS}")
+endif()
 
-foreach(TESSEL_TEST_SUITE
+set(TESSEL_TEST_SUITES
     core.clock
     core.memory
     core.string_id
@@ -346,5 +389,20 @@ foreach(TESSEL_TEST_SUITE
     samples.gallery
     samples.lua
 )
+
+if(TESSEL_HAS_PYTHON)
+    target_sources(tessel_tests PRIVATE
+        tests/script/python_backend.cpp
+        tests/script/cross_language.cpp
+        tests/samples/python_sample_game.cpp
+    )
+    list(APPEND TESSEL_TEST_SUITES
+        script.python
+        script.interop
+        samples.python
+    )
+endif()
+
+foreach(TESSEL_TEST_SUITE ${TESSEL_TEST_SUITES})
     add_test(NAME tessel_tests.${TESSEL_TEST_SUITE} COMMAND tessel_tests --suite ${TESSEL_TEST_SUITE})
 endforeach()

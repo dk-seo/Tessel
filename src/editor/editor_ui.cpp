@@ -426,6 +426,59 @@ void EditorUI::draw(World& world,
         }
     }
     ImGui::End();
+
+    // Live Script Console (Lua 5.4 / Python 3)
+    if (callbacks.on_eval_script) {
+        ImGui::SetNextWindowPos(ImVec2(14.0f, 560.0f), ImGuiCond_FirstUseEver);
+        ImGui::SetNextWindowSize(ImVec2(520.0f, 146.0f), ImGuiCond_FirstUseEver);
+        if (ImGui::Begin("Script Console")) {
+            ImGui::RadioButton("Lua", &console_lang_, 0);
+            ImGui::SameLine();
+            ImGui::RadioButton("Python", &console_lang_, 1);
+            ImGui::SameLine();
+            if (ImGui::Button("Reload Scripts (F10)") && callbacks.on_reload_scripts) {
+                callbacks.on_reload_scripts();
+                console_log_.push_back("[info] Reloaded watched script files.");
+            }
+            ImGui::SameLine();
+            if (ImGui::Button("Clear")) {
+                console_log_.clear();
+            }
+
+            const bool run_enter = ImGui::InputText(
+                "##cmd", console_input_, sizeof(console_input_),
+                ImGuiInputTextFlags_EnterReturnsTrue);
+            ImGui::SameLine();
+            const bool run_btn = ImGui::Button("Run");
+            if ((run_enter || run_btn) && console_input_[0] != '\0') {
+                const std::string code(console_input_);
+                const char* tag = (console_lang_ == 1) ? "Py" : "Lua";
+                auto [ok, result] = callbacks.on_eval_script(console_lang_, code);
+                console_log_.push_back(std::string("> [") + tag + "] " + code);
+                if (!result.empty()) {
+                    console_log_.push_back(std::string(ok ? "  " : "  [ERR] ") + result);
+                } else if (!ok) {
+                    console_log_.push_back("  [ERR] Execution failed");
+                }
+                console_input_[0] = '\0';
+            }
+
+            if (ImGui::BeginChild("ConsoleOutput", ImVec2(0, 0), true)) {
+                for (const auto& line : console_log_) {
+                    if (line.find("[ERR]") != std::string::npos) {
+                        ImGui::TextColored(ImVec4(1.0f, 0.4f, 0.4f, 1.0f), "%s", line.c_str());
+                    } else {
+                        ImGui::TextUnformatted(line.c_str());
+                    }
+                }
+                if (ImGui::GetScrollY() >= ImGui::GetScrollMaxY()) {
+                    ImGui::SetScrollHereY(1.0f);
+                }
+            }
+            ImGui::EndChild();
+        }
+        ImGui::End();
+    }
 }
 
 } // namespace tessel

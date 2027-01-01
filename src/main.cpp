@@ -15,7 +15,7 @@ int main(int argc, char** argv) {
             opts.headless_smoke = true;
         } else if (std::strcmp(argv[i], "--help") == 0 || std::strcmp(argv[i], "-h") == 0) {
             std::cout << "Usage: Tessel [options]\n"
-                      << "  --sample <id>      Start sample: arena (1), breakout (2), gallery (3), lua (4)\n"
+                      << "  --sample <id>      Start sample: arena (1), breakout (2), gallery (3), lua (4), python (5)\n"
                       << "  --no-editor        Start with Dear ImGui editor hidden (toggle with F1)\n"
                       << "  --headless-smoke   Run 3 offscreen deferred frames for every sample and exit\n";
             return 0;

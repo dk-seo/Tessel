@@ -6,20 +6,21 @@ Each lesson is written as a self-contained chapter: it starts with **why** a sub
 
 Every lesson maps 1-to-1 to a **permanent Git checkpoint branch** (`tutorial-00-*` through `tutorial-13-*`) that compiles cleanly with zero warnings and passes its own test suite.
 
-> **Branch note:** Each earlier lesson branch contains `docs/README.md` and guides `00` through that lesson only. The final branch (`main` / `tutorial-13-sample-games`) contains all 14 guides.
+> **Branch note:** Each earlier lesson branch contains `docs/README.md` and guides `00` through that lesson only. The final branch (`main` / `tutorial-16-python-scripting`) contains all 17 guides.
 
 ## Engine Architecture Overview
 
-By the end of Lesson 13, you will have built a clean 6-layer engine with strict downward dependencies (no circular links):
+By the end of Lesson 16, you will have built a clean 7-layer engine with strict downward dependencies (no circular links):
 
 ```text
 +-------------------------------------------------------------------+
-|  tessel_samples  (ISampleGame, SampleHost, 3 procedural games)    |
-+-----------------------------+-------------------------------------+
-|  tessel_editor              |  tessel_engine                      |
-|  (Dear ImGui F1 overlay,    |  (Transform, MeshRenderer,          |
-|   reflection inspector)     |   BoxCollider, PointLight)          |
-+-----------------------------+-------------------------------------+
+|  tessel_samples  (ISampleGame, SampleHost, 5 sample games)        |
++---------------+-------------------------+-------------------------+
+| tessel_editor |      tessel_script      |      tessel_engine      |
+| (ImGui F1 UI, | (IScriptBackend,        | (Transform, MeshRend,   |
+|  Inspector,   |  ScriptManager,         |  BoxCollider, PointLt,  |
+|  REPL Console)|  Lua 5.4 & Python 3)    |  TypeRegistry v2)       |
++---------------+-------------------------+-------------------------+
 |  tessel_render  (Camera, Material, AssetManager, DeferredRenderer |
 |                  G-Buffer, SSAO, ESM Shadows, SkyDome, Particles) |
 +-------------------------------------------------------------------+
@@ -28,7 +29,7 @@ By the end of Lesson 13, you will have built a clean 6-layer engine with strict 
 +-------------------------------------------------------------------+
 |  tessel_core  (Clock, Memory, StringId/HandlePool, EventBus,      |
 |                JobSystem, Profiler, SystemManager, ECS,           |
-|                Reflection, XML, StateStack, Collision, Audio)     |
+|                Reflection v2, XML, StateStack, Collision, Audio)  |
 +-------------------------------------------------------------------+
 ```
 
@@ -68,6 +69,7 @@ Part III upgrades runtime reflection into a full metadata, method, enum, and fac
 | :-: | :--- | :--- | :--- |
 | 14 | `tutorial-14-advanced-reflection` | [14-advanced-reflection.md](14-advanced-reflection.md) | `TypeRegistry` v2 (methods, enums, properties, attributes, factories), reflection-driven XML world serialization, Inspector Add/Remove Component |
 | 15 | `tutorial-15-lua-scripting` | [15-lua-scripting.md](15-lua-scripting.md) | `tessel_script` runtime (`IScriptBackend`, `ScriptManager`, `ScriptComponent`), embedded Lua 5.4.7 via C API, automatic reflection metatable, `scripts/lua/` Orbital Collector sample game |
+| 16 | `tutorial-16-python-scripting` (`main`) | [16-python-scripting.md](16-python-scripting.md) | Embedded Python 3 (`pybind11` v2.13.6), `PyComponentProxy` (`__getattr__`/`__setattr__`/`__dir__`), `scripts/python/` Cyber Grid sample game, Editor Script Console, Lua↔Python interop tests, CI |
 
 ## How to Follow Along
 
